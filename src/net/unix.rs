@@ -536,30 +536,30 @@ where
     ///
     /// # Example
     ///
-    /// A peek, which leaves the bytes it reads in the socket for the next read, made with rustix's
-    /// `recv` and its `PEEK` flag.
+    /// A file descriptor received along with the bytes, through the `recvmsg` of the zocket crate,
+    /// from a peer that sends it through the crate's `sendmsg`.
     ///
     /// ```
-    /// use futures::{AsyncReadExt, AsyncWriteExt};
-    /// use rustix::net::{RecvFlags, recv};
+    /// use std::{io::IoSlice, os::fd::AsFd};
+    ///
     /// use zruntime::{LocalRuntime, net::unix::UnixStream};
     ///
     /// let runtime = LocalRuntime::new()?;
-    /// let (mut client, mut server) = UnixStream::pair(&runtime)?;
+    /// let (client, server) = UnixStream::pair(&runtime)?;
+    /// let (pipe, _) = std::io::pipe()?;
     ///
     /// runtime.block_on(async {
-    ///     client.write_all(b"ping").await?;
-    ///
-    ///     let mut peeked = [0; 4];
-    ///     let (len, _) = server
-    ///         .read_with(|stream| Ok(recv(stream, &mut peeked, RecvFlags::PEEK)?))
+    ///     let fds = [pipe.as_fd()];
+    ///     client
+    ///         .write_with(|stream| zocket::sendmsg(stream, &[IoSlice::new(b"ping")], &fds))
     ///         .await?;
-    ///     assert_eq!(&peeked[..len], b"ping");
     ///
-    ///     // The bytes are still there to read.
-    ///     let mut read = [0; 4];
-    ///     server.read_exact(&mut read).await?;
-    ///     assert_eq!(&read, b"ping");
+    ///     let mut bytes = [0; 4];
+    ///     let received = server
+    ///         .read_with(|stream| zocket::recvmsg(stream, &mut bytes))
+    ///         .await?;
+    ///     assert_eq!(&bytes[..received.len], b"ping");
+    ///     assert_eq!(received.fds.len(), 1);
     ///     # Ok::<_, std::io::Error>(())
     /// })?;
     /// # Ok::<_, std::io::Error>(())
