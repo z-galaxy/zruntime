@@ -1549,14 +1549,8 @@ in_both_modes! {
     /// before anything is sent, so it waits for the stream to be readable first.
     fn operations_of_the_callers_pass_file_descriptors<M>() {
         use std::{
-            io::{IoSlice, IoSliceMut, PipeReader},
-            mem::MaybeUninit,
+            io::{IoSlice, PipeReader},
             os::fd::{AsFd, OwnedFd},
-        };
-
-        use rustix::net::{
-            RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, SendAncillaryBuffer,
-            SendAncillaryMessage, SendFlags, recvmsg, sendmsg,
         };
 
         let runtime = Runtime::<M>::new().unwrap();
@@ -1568,36 +1562,18 @@ in_both_modes! {
         let ((received, fds), sent) = runtime.block_on(async {
             let receiving = async {
                 let mut bytes = [0; 16];
-                let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
-                let mut control = RecvAncillaryBuffer::new(&mut space);
-                let len = server
-                    .read_with(|stream| {
-                        let mut iov = [IoSliceMut::new(&mut bytes)];
-                        Ok(recvmsg(stream, &mut iov, &mut control, RecvFlags::empty())?.bytes)
-                    })
+                let received = server
+                    .read_with(|stream| zocket::recvmsg(stream, &mut bytes))
                     .await
                     .unwrap();
-                let fds: Vec<OwnedFd> = control
-                    .drain()
-                    .flat_map(|message| match message {
-                        RecvAncillaryMessage::ScmRights(fds) => fds.collect(),
-                        _ => Vec::new(),
-                    })
-                    .collect();
 
-                (bytes[..len].to_vec(), fds)
+                (bytes[..received.len].to_vec(), received.fds)
             };
             let sending = async {
                 let fds = [pipe_reader.as_fd()];
-                let mut space = [MaybeUninit::uninit(); rustix::cmsg_space!(ScmRights(1))];
-                let mut control = SendAncillaryBuffer::new(&mut space);
-                assert!(control.push(SendAncillaryMessage::ScmRights(&fds)));
 
                 client
-                    .write_with(|stream| {
-                        let iov = [IoSlice::new(b"ping")];
-                        Ok(sendmsg(stream, &iov, &mut control, SendFlags::empty())?)
-                    })
+                    .write_with(|stream| zocket::sendmsg(stream, &[IoSlice::new(b"ping")], &fds))
                     .await
                     .unwrap()
             };

@@ -122,7 +122,7 @@ uds_windows = "1.2.1"
 rustix = { version = "1.1.5", features = ["thread"] }
 
 # Sends the process the signals that the tests and examples of the `signal` module listen for, and
-# passes file descriptors in those of the `net::unix` module.
+# passes file descriptors in the example of `net::unix::UnixStream::read_with`.
 [target."cfg(unix)".dev-dependencies]
 rustix = { version = "1.1.5", features = ["net", "process"] }
 
