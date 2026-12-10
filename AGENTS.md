@@ -641,10 +641,10 @@ way (`unix::arrived`), to the listeners there are and before it is added, as a s
 before a listener was created is not for it. Every taking of the bits so follows an emptying of the
 pipe, which holds a few bytes at most; should it fill, the handler's write fails and loses nothing,
 as the bytes in it wake a listener all the same. The handler saves `errno` before the write and
-puts it back after it, through the `errno` crate: a write through the C library, which rustix
-makes on most platforms but Linux, sets it where it fails, and the interrupted code may be about to
-read it. A signal that lands on a thread waiting in a poller ends the wait with `EINTR`, which every
-unix poller takes as a wait that found nothing. On Windows, taking
+puts it back after it, through the `errno` crate: the write, a call to the C library, sets it where
+it fails, and the interrupted code may be about to read it. A signal that lands on a thread waiting
+in a poller ends the wait with `EINTR`, which every unix poller takes as a wait that found nothing.
+On Windows, taking
 over adds a console handler routine once, which is never removed: the console calls it on a thread
 of its own, where it hands the event to the listeners there and then, and returns `TRUE` only where
 one listens, so that an event that nothing listens for goes on to the default routine, which ends
