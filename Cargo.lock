@@ -735,16 +735,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c790de23124f9ab44544d7ac05d60440adc586479ce501c1d6d7da3cd8c9cf5"
 
 [[package]]
-name = "socket2"
-version = "0.6.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
-dependencies = [
- "libc",
- "windows-sys",
-]
-
-[[package]]
 name = "statrs"
 version = "0.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1001,6 +991,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 
 [[package]]
+name = "zocket"
+version = "0.2.0"
+source = "git+https://github.com/z-galaxy/zocket?rev=9bafd1cf099b306b98811b9d2c850484d72f0595#9bafd1cf099b306b98811b9d2c850484d72f0595"
+dependencies = [
+ "libc",
+ "windows-sys",
+]
+
+[[package]]
 name = "zruntime"
 version = "0.2.4"
 dependencies = [
@@ -1011,9 +1010,8 @@ dependencies = [
  "futures-io",
  "libc",
  "ntest",
- "rustix",
- "socket2",
  "tracing",
  "uds_windows",
  "windows-sys",
+ "zocket",
 ]
