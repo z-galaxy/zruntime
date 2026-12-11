@@ -58,7 +58,7 @@ tcp = ["runtime", "dep:socket2", "rustix?/net"]
 udp = ["runtime"]
 # The `net::unix` module's unix-domain sockets, `UnixListener`, `UnixStream` and `UnixDatagram`;
 # unix only: it builds nothing on Windows or WASI.
-unix = ["runtime", "dep:socket2", "rustix?/net"]
+unix = ["runtime", "dep:socket2", "dep:zocket", "rustix?/net"]
 # The `process` module: async child processes, as `Command`, `Child` and the pipes to a child; it
 # needs `unblock` for the pipes on Windows, and for the pool of threads that waits for a child where
 # the runtime cannot watch for its exit and collects one that is dropped while it runs on unix. It
@@ -113,6 +113,8 @@ libc = { version = "0.2.191", optional = true }
 # found it: `errno` reaches it on each platform.
 [target."cfg(unix)".dependencies]
 errno = { version = "0.3.14", default-features = false, optional = true }
+# Writes to the sockets of the `net::unix` module with `MSG_NOSIGNAL`, where the platform has it.
+zocket = { version = "0.2.0", optional = true }
 
 [target."cfg(windows)".dependencies.windows-sys]
 version = "0.61.2"
