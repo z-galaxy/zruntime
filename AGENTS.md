@@ -309,6 +309,8 @@ src/
 │                 # BSDs), select.rs (Apple), generic.rs (poll(2), any other unix, and WASI),
 │                 # windows.rs (Winsock's select); list.rs, the list the last three keep;
 │                 # pipe.rs, the channel that breaks a unix wait
+├── sys.rs        # [runtime feature, unix and WASI] What the calls to the C library share: their
+│                 # outcome as an io::Result, and the switch of a descriptor's non-blocking mode
 ├── driver.rs     # [helper feature] the seat/helper-thread machinery, per-thread registries
 ├── unblock/      # [unblock feature] Blocking work on a pool of threads (pool.rs), and the
 │                 # Unblock adapter of a blocking I/O handle (io.rs), with no use of the runtime
