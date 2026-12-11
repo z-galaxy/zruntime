@@ -18,7 +18,7 @@
 use std::{
     io,
     mem::{self, MaybeUninit},
-    os::fd::{AsRawFd, FromRawFd, OwnedFd},
+    os::fd::{AsRawFd, OwnedFd},
     ptr, slice,
     time::Duration,
 };
@@ -26,7 +26,7 @@ use std::{
 use libc::c_int;
 
 use super::{Directions, RawSource, Ready, pipe::Pipe};
-use crate::sys::cvt;
+use crate::sys::{self, cvt};
 
 pub(crate) struct Poller {
     /// The queue, declared ahead of the pipe so that it closes first: the pipe's read end, which
@@ -46,16 +46,8 @@ impl Poller {
     pub(crate) const EDGE: bool = true;
 
     pub(crate) fn new() -> io::Result<Self> {
-        // SAFETY: the call takes no pointer.
-        let queue = cvt(unsafe { libc::kqueue() })?;
-        // SAFETY: the call succeeded, so the descriptor is a new one that nothing else owns.
-        let queue = unsafe { OwnedFd::from_raw_fd(queue) };
-        // `kqueue()`, which every platform of this poller has, unlike the calls that take flags,
-        // leaves close-on-exec unset.
-        // SAFETY: the call takes no pointer.
-        cvt(unsafe { libc::fcntl(queue.as_raw_fd(), libc::F_SETFD, libc::FD_CLOEXEC) })?;
         let poller = Self {
-            queue,
+            queue: sys::kqueue()?,
             wake: Pipe::new()?,
         };
         let read_end = poller.wake.read_end().as_raw_fd();
