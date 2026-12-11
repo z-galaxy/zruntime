@@ -22,9 +22,10 @@ zbus's built-in runtime, which now depends on it.
 
 Two default cargo features, each usable without the other, split the crate. `runtime` is the
 runtime above — `Runtime`, `LocalRuntime`, `SharedRuntime`, tasks, timers, I/O registrations
-and `AsyncIo`, the async handle of any source the reactor can watch — and is what needs `rustix`
-on unix and `windows-sys` on Windows, and `futures-core` and `futures-io` everywhere, for the
-`Stream` impl of its interval timer and the `AsyncRead` and `AsyncWrite` impls of `AsyncIo`.
+and `AsyncIo`, the async handle of any source the reactor can watch — and is what needs `libc`
+and `rustix` on unix and on WASI and `windows-sys` on Windows, and `futures-core` and `futures-io`
+everywhere, for the `Stream` impl of its interval timer and the `AsyncRead` and `AsyncWrite` impls
+of `AsyncIo`.
 `event` is `Event` and `EventListener`, a notification that tasks wait for, which needs
 no runtime and works under any executor. A crate that only notifies builds zruntime with
 `default-features = false, features = ["event"]` and gets none of the runtime (zbus, whatever
@@ -103,14 +104,13 @@ program that lets go of, or waits for, many long-running children never fill the
 rest of the blocking work shares. It builds nothing on WASI, which has no child
 processes.
 
-A non-default `signal` feature, which implies `runtime` and adds `libc` and `errno` on unix, for
-`sigaction`, which rustix has no call for, and for the C library's `errno`, which a handler puts
-back as it found it, and `windows-sys`'s `Win32_Foundation` and `Win32_System_Console` features on
-Windows, gives `zruntime::signal`: `Signals`, a stream of the signals of a set on a
-`Runtime` of either flavour, like `tokio::signal` and the async-signal crate, and `Signal`, the
-signals it can listen for. On unix those are `SIGINT`, `SIGTERM`, `SIGHUP`, `SIGQUIT`, `SIGUSR1`,
-`SIGUSR2`, `SIGCHLD` and `SIGWINCH`, and on Windows the console's Ctrl-C, which is
-`Signal::Interrupt` as `SIGINT` is, and Ctrl-Break. It builds nothing on WASI, which has no
+A non-default `signal` feature, which implies `runtime` and adds `errno` on unix, for the C
+library's `errno`, which a handler puts back as it found it, and `windows-sys`'s `Win32_Foundation`
+and `Win32_System_Console` features on Windows, gives `zruntime::signal`: `Signals`, a stream of the
+signals of a set on a `Runtime` of either flavour, like `tokio::signal` and the async-signal crate,
+and `Signal`, the signals it can listen for. On unix those are `SIGINT`, `SIGTERM`, `SIGHUP`,
+`SIGQUIT`, `SIGUSR1`, `SIGUSR2`, `SIGCHLD` and `SIGWINCH`, and on Windows the console's Ctrl-C,
+which is `Signal::Interrupt` as `SIGINT` is, and Ctrl-Break. It builds nothing on WASI, which has no
 signals. "Signals" below describes how it works.
 
 The crate builds for WASI, `wasm32-wasip1` and `wasm32-wasip2`, too. There the runtime waits on
