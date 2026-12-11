@@ -21,10 +21,6 @@
 //! explains which threads drive a socket's operations, how a socket's type carries its runtime's
 //! flavour, and how many tasks can wait on one socket at once.
 
-#[cfg(target_os = "android")]
-use std::os::android::net::SocketAddrExt;
-#[cfg(target_os = "linux")]
-use std::os::linux::net::SocketAddrExt;
 use std::{
     fmt,
     future::poll_fn,
@@ -32,7 +28,7 @@ use std::{
     net::Shutdown,
     os::{
         fd::{AsFd, AsRawFd, BorrowedFd, RawFd},
-        unix::{ffi::OsStrExt, net::SocketAddr},
+        unix::net::SocketAddr,
     },
     path::Path,
     pin::Pin,
@@ -42,7 +38,6 @@ use std::{
 
 use futures_core::Stream;
 use futures_io::{AsyncRead, AsyncWrite};
-use socket2::SockAddr;
 
 use super::{connect, set_nosigpipe};
 use crate::{AsyncIo, Local, Mode, Runtime, coop};
@@ -344,7 +339,7 @@ where
     where
         P: AsRef<Path>,
     {
-        Self::connect_sockaddr(runtime, &pathname_sockaddr(path.as_ref())?).await
+        Self::connect_addr(runtime, &SocketAddr::from_pathname(path)?).await
     }
 
     /// Creates a stream connected to the socket at `address`, on `runtime`.
@@ -373,7 +368,9 @@ where
     ///
     /// [`SocketAddrExt`]: https://doc.rust-lang.org/std/os/linux/net/trait.SocketAddrExt.html
     pub async fn connect_addr(runtime: &Runtime<M>, address: &SocketAddr) -> io::Result<Self> {
-        Self::connect_sockaddr(runtime, &named_sockaddr(address)?).await
+        let io = connect::connect_unix(runtime, address).await?;
+
+        Ok(Self { io })
     }
 
     /// Creates a connected pair of streams, on `runtime`.
@@ -1550,61 +1547,4 @@ where
         // sets right.
         UnixStream::from_std(&self.io.runtime(), stream).map(|stream| (stream, address))
     }
-}
-
-impl<M> UnixStream<M>
-where
-    M: Mode,
-{
-    /// A stream connected to the socket at `address`, on `runtime`.
-    ///
-    /// What `connect` and `connect_addr` both end in, so that the wait for room in a full backlog
-    /// is the same for either.
-    async fn connect_sockaddr(runtime: &Runtime<M>, address: &SockAddr) -> io::Result<Self> {
-        let io = connect::connect_unix(runtime, address).await?;
-
-        Ok(Self { io })
-    }
-}
-
-/// The address of the socket that `address` names, as the system takes it to connect to.
-///
-/// A path is taken as `connect` takes one. A name in the abstract namespace, which only Linux and
-/// Android have, is taken without the checks of a path, and `SockAddr::unix` takes it for what it
-/// is by the zero byte it leads with. An unnamed address names nothing to connect to.
-fn named_sockaddr(address: &SocketAddr) -> io::Result<SockAddr> {
-    if let Some(path) = address.as_pathname() {
-        return pathname_sockaddr(path);
-    }
-
-    #[cfg(any(target_os = "linux", target_os = "android"))]
-    if let Some(name) = address.as_abstract_name() {
-        // The zero byte in front is what makes the name abstract, and the name follows it as it
-        // is, a zero byte inside included: socket2 counts the whole of it into the address's
-        // length, with no terminator after it, as an abstract name has none.
-        let path = [&[0u8][..], name].concat();
-
-        return SockAddr::unix(std::ffi::OsStr::from_bytes(&path));
-    }
-
-    Err(io::Error::new(
-        io::ErrorKind::InvalidInput,
-        "an unnamed address names no socket to connect to",
-    ))
-}
-
-/// The address of the socket file at `path`, as the system takes it to connect to.
-///
-/// `SockAddr::unix` takes a zero byte as it comes: one that leads the path names a socket in
-/// Linux's abstract namespace instead, and one inside it cuts the path short. Neither is what a
-/// path means anywhere else, so a path with a zero byte in it is refused, as std refuses it.
-fn pathname_sockaddr(path: &Path) -> io::Result<SockAddr> {
-    if path.as_os_str().as_bytes().contains(&0) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "paths must not contain interior null bytes",
-        ));
-    }
-
-    SockAddr::unix(path)
 }
