@@ -25,7 +25,7 @@ default = ["runtime", "event", "tracing"]
 # The runtime: `Runtime`, `LocalRuntime`, `SharedRuntime`, tasks, timers, I/O registrations and
 # `AsyncIo`, the async counterpart of a non-blocking I/O handle; `futures-core` gives an interval
 # timer its `Stream` impl, and `futures-io` gives `AsyncIo` its `AsyncRead` and `AsyncWrite` impls.
-runtime = ["dep:libc", "dep:rustix", "dep:windows-sys", "dep:futures-core", "dep:futures-io"]
+runtime = ["dep:libc", "dep:windows-sys", "dep:futures-core", "dep:futures-io"]
 # `Event` and `EventListener`, which need no runtime.
 event = []
 # Logs through `tracing`; a build without it emits no log events.
@@ -52,13 +52,13 @@ unblock = ["dep:futures-io", "dep:futures-core"]
 fs = ["dep:futures-io", "dep:futures-core"]
 # The `net` module's TCP sockets: `TcpListener` and `TcpStream`. On `wasm32-wasip1`, which cannot
 # create a socket, they can only be made from a std socket that the host handed in.
-tcp = ["runtime", "dep:socket2", "rustix?/net"]
+tcp = ["runtime", "dep:socket2"]
 # The `net` module's UDP socket: `UdpSocket`. It builds on `wasm32-wasip1`, but does not work
 # there: that target has no UDP.
 udp = ["runtime"]
 # The `net::unix` module's unix-domain sockets, `UnixListener`, `UnixStream` and `UnixDatagram`;
 # unix only: it builds nothing on Windows or WASI.
-unix = ["runtime", "dep:socket2", "dep:zocket", "rustix?/net"]
+unix = ["runtime", "dep:socket2", "dep:zocket"]
 # The `process` module: async child processes, as `Command`, `Child` and the pipes to a child; it
 # needs `unblock` for the pipes on Windows, and for the pool of threads that waits for a child where
 # the runtime cannot watch for its exit and collects one that is dropped while it runs on unix. It
@@ -66,7 +66,6 @@ unix = ["runtime", "dep:socket2", "dep:zocket", "rustix?/net"]
 process = [
     "runtime",
     "unblock",
-    "rustix?/process",
     "windows-sys?/Win32_Foundation",
     "windows-sys?/Win32_System_Threading",
 ]
@@ -99,12 +98,6 @@ tracing = { version = "0.1.44", default-features = false, features = ["std"], op
 [target.'cfg(not(all(target_os = "wasi", target_env = "p1")))'.dependencies]
 socket2 = { version = "0.6.5", optional = true }
 
-[target.'cfg(any(unix, target_os = "wasi"))'.dependencies.rustix]
-version = "1.1.5"
-default-features = false
-features = ["event", "pipe", "std", "time"]
-optional = true
-
 # The calls that the runtime makes to the OS on unix and on WASI.
 [target.'cfg(any(unix, target_os = "wasi"))'.dependencies]
 libc = { version = "0.2.191", optional = true }
@@ -128,9 +121,10 @@ uds_windows = "1.2.1"
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 rustix = { version = "1.1.5", features = ["thread"] }
 
-# Sends the process the signals that the tests and examples of the `signal` module listen for.
+# Sends the process the signals that the tests and examples of the `signal` module listen for, and
+# passes file descriptors in those of the `net::unix` module.
 [target."cfg(unix)".dev-dependencies]
-rustix = { version = "1.1.5", features = ["process"] }
+rustix = { version = "1.1.5", features = ["net", "process"] }
 
 [dev-dependencies]
 criterion = { version = "6.0.0", package = "codspeed-criterion-compat", features = ["async"] }

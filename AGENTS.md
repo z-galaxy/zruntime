@@ -23,9 +23,9 @@ zbus's built-in runtime, which now depends on it.
 Two default cargo features, each usable without the other, split the crate. `runtime` is the
 runtime above — `Runtime`, `LocalRuntime`, `SharedRuntime`, tasks, timers, I/O registrations
 and `AsyncIo`, the async handle of any source the reactor can watch — and is what needs `libc`
-and `rustix` on unix and on WASI and `windows-sys` on Windows, and `futures-core` and `futures-io`
-everywhere, for the `Stream` impl of its interval timer and the `AsyncRead` and `AsyncWrite` impls
-of `AsyncIo`.
+on unix and on WASI and `windows-sys` on Windows, and `futures-core` and `futures-io` everywhere,
+for the `Stream` impl of its interval timer and the `AsyncRead` and `AsyncWrite` impls of
+`AsyncIo`.
 `event` is `Event` and `EventListener`, a notification that tasks wait for, which needs
 no runtime and works under any executor. A crate that only notifies builds zruntime with
 `default-features = false, features = ["event"]` and gets none of the runtime (zbus, whatever
@@ -78,31 +78,30 @@ addresses rather than host names, and implement `futures-io`'s `AsyncRead` and `
 non-blocking connect is carried over from zbus, whose own socket layer stays there: it drives its
 sockets through whichever runtime a connection runs on. A non-default `udp` feature, which implies
 `runtime` and adds no dependency, gives the module's `UdpSocket`, likewise. A non-default `unix`
-feature, which implies `runtime` and adds the `socket2` and `zocket` dependencies and `rustix`'s
-`net` feature, gives the `zruntime::net::unix` module's `UnixListener`, `UnixStream` and
-`UnixDatagram`, on unix only: on Windows and WASI it builds nothing.
+feature, which implies `runtime` and adds the `socket2` and `zocket` dependencies, gives the
+`zruntime::net::unix` module's `UnixListener`, `UnixStream` and `UnixDatagram`, on unix only: on
+Windows and WASI it builds nothing.
 
-A non-default `process` feature, which implies `runtime` and `unblock` and adds `rustix`'s
-`process` feature on unix and `windows-sys`'s `Win32_Foundation` and `Win32_System_Threading`
-features on Windows, gives `zruntime::process`: async child processes in the shape of
-`std::process` and of smol's `smol::process` (the async-process crate), a `Command`, a `Child` and
-the pipes to a child, `ChildStdin`, `ChildStdout` and `ChildStderr`, which implement `futures-io`'s
-`AsyncWrite` and `AsyncRead`. They run on a `Runtime` of either flavour, which a child is spawned
-on as an argument. On unix a child's pipes are watched by the runtime's reactor; on Windows they go
-through `Unblock`. Waiting for a child to exit is watched by the runtime's reactor where it can,
-which it can through a pidfd on Linux and through a kqueue of the child's own on Apple's platforms
-and the BSDs, which have no wait on the pool to fall back on; elsewhere, on Android, on Windows, on
-the other unix systems, and on a Linux with no pidfd to give (before 5.3, or in a sandbox that turns
-the call away), it runs on a thread of a pool of its own (`WAITS` in `src/process/mod.rs`, its
-threads named `zruntime child wait`, with the cap and the idle timeout of `unblock`'s pool),
-through a `waitid` that leaves the child unreaped on unix. Either way only std's `Child` ever
-reaps the child, through `try_wait` while the `Child` is held and through `try_wait` and `wait`
-once it is dropped, so that a `kill` never reaches a reused process ID. Dropping a `Child` leaves
-the process running unless `kill_on_drop(true)`; on unix, a still-running child that is let go of
-is reaped from a thread of that same pool unless `reap_on_drop(false)`, so that the waits of a
-program that lets go of, or waits for, many long-running children never fill the pool that the
-rest of the blocking work shares. It builds nothing on WASI, which has no child
-processes.
+A non-default `process` feature, which implies `runtime` and `unblock` and adds `windows-sys`'s
+`Win32_Foundation` and `Win32_System_Threading` features on Windows, gives `zruntime::process`:
+async child processes in the shape of `std::process` and of smol's `smol::process` (the
+async-process crate), a `Command`, a `Child` and the pipes to a child, `ChildStdin`, `ChildStdout`
+and `ChildStderr`, which implement `futures-io`'s `AsyncWrite` and `AsyncRead`. They run on a
+`Runtime` of either flavour, which a child is spawned on as an argument. On unix a child's pipes are
+watched by the runtime's reactor; on Windows they go through `Unblock`. Waiting for a child to exit
+is watched by the runtime's reactor where it can, which it can through a pidfd on Linux and through
+a kqueue of the child's own on Apple's platforms and the BSDs, which have no wait on the pool to
+fall back on; elsewhere, on Android, on Windows, on the other unix systems, and on a Linux with no
+pidfd to give (before 5.3, or in a sandbox that turns the call away), it runs on a thread of a pool
+of its own (`WAITS` in `src/process/mod.rs`, its threads named `zruntime child wait`, with the cap
+and the idle timeout of `unblock`'s pool), through a `waitid` that leaves the child unreaped on
+unix. Either way only std's `Child` ever reaps the child, through `try_wait` while the `Child` is
+held and through `try_wait` and `wait` once it is dropped, so that a `kill` never reaches a reused
+process ID. Dropping a `Child` leaves the process running unless `kill_on_drop(true)`; on unix, a
+still-running child that is let go of is reaped from a thread of that same pool unless
+`reap_on_drop(false)`, so that the waits of a program that lets go of, or waits for, many
+long-running children never fill the pool that the rest of the blocking work shares. It builds
+nothing on WASI, which has no child processes.
 
 A non-default `signal` feature, which implies `runtime` and adds `errno` on unix, for the C
 library's `errno`, which a handler puts back as it found it, and `windows-sys`'s `Win32_Foundation`
