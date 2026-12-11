@@ -78,11 +78,11 @@ addresses rather than host names, and implement `futures-io`'s `AsyncRead` and `
 non-blocking connect is carried over from zbus, whose own socket layer stays there: it drives its
 sockets through whichever runtime a connection runs on. A non-default `udp` feature, which implies
 `runtime` and adds no dependency, gives the module's `UdpSocket`, likewise. A non-default `unix`
-feature, which implies `runtime` and adds the `socket2` and `zocket` dependencies, gives the
-`zruntime::net::unix` module's `UnixListener`, `UnixStream` and `UnixDatagram`, on unix only: on
-Windows and WASI it builds nothing. Its streams connect through zocket's `connect_nonblocking`,
-which says whether it left the connection under way, and only such a connection is asked after: one
-that was made, and that its peer has closed since, has no peer, as one under way has none yet.
+feature, which implies `runtime` and adds the `zocket` dependency, gives the `zruntime::net::unix`
+module's `UnixListener`, `UnixStream` and `UnixDatagram`, on unix only: on Windows and WASI it
+builds nothing. Its streams connect through zocket's `connect_nonblocking`, which says whether it
+left the connection under way, and only such a connection is asked after: one that was made, and
+that its peer has closed since, has no peer, as one under way has none yet.
 
 A non-default `process` feature, which implies `runtime` and `unblock` and adds `windows-sys`'s
 `Win32_Foundation` and `Win32_System_Threading` features on Windows, gives `zruntime::process`:
