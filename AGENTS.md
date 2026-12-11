@@ -75,14 +75,16 @@ A non-default `tcp` feature, which implies `runtime` and adds the `socket2` and 
 dependencies, gives the `zruntime::net` module's TCP sockets, `TcpListener` and `TcpStream`, as smol
 has in `smol::net`. They run on a `Runtime` of either flavour, connect without blocking the thread,
 take socket addresses rather than host names, and implement `futures-io`'s `AsyncRead` and
-`AsyncWrite`. Their non-blocking connect is carried over from zbus, whose own socket layer stays
-there: it drives its sockets through whichever runtime a connection runs on. A non-default `udp`
-feature, which implies `runtime` and adds no dependency, gives the module's `UdpSocket`, likewise. A
-non-default `unix` feature, which implies `runtime` and adds the `zocket` dependency, gives the
-`zruntime::net::unix` module's `UnixListener`, `UnixStream` and `UnixDatagram`, on unix only: on
-Windows and WASI it builds nothing. Its streams connect through zocket's `connect_nonblocking`,
-which says whether it left the connection under way, and only such a connection is asked after: one
-that was made, and that its peer has closed since, has no peer, as one under way has none yet.
+`AsyncWrite`. Their streams connect through zocket's `connect_tcp_nonblocking`, which says whether
+it left the connection under way, and only such a connection is waited for. zbus keeps a socket
+layer of its own, which drives its sockets through whichever runtime a connection runs on. A
+non-default `udp` feature, which implies `runtime` and adds no dependency, gives the module's
+`UdpSocket`, likewise. A non-default `unix` feature, which implies `runtime` and adds the `zocket`
+dependency, gives the `zruntime::net::unix` module's `UnixListener`, `UnixStream` and
+`UnixDatagram`, on unix only: on Windows and WASI it builds nothing. Its streams connect through
+zocket's `connect_nonblocking`, which says whether it left the connection under way, and only such a
+connection is asked after: one that was made, and that its peer has closed since, has no peer, as
+one under way has none yet.
 
 A non-default `process` feature, which implies `runtime` and `unblock` and adds `windows-sys`'s
 `Win32_Foundation` and `Win32_System_Threading` features on Windows, gives `zruntime::process`:

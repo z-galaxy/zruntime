@@ -11,9 +11,6 @@ use std::{
     time::Duration,
 };
 
-#[cfg(feature = "tcp")]
-use socket2::{Domain, SockAddr, Socket, Type};
-
 use crate::{AsyncIo, Mode, Runtime};
 
 /// A unix stream, connected to `address` and registered on `runtime`.
@@ -65,49 +62,29 @@ where
 #[cfg(all(feature = "unix", unix))]
 const BACKLOG_INTERVAL: Duration = Duration::from_millis(20);
 
-/// A TCP stream of `domain`, connected to `address` and registered on `runtime`.
+/// A TCP stream, connected to `address` and registered on `runtime`.
 ///
-/// The socket is switched to non-blocking mode before the connect is issued, so a connection the
-/// kernel cannot complete straight away is waited for on `runtime` instead of on the calling
-/// thread: the wait is for writable readiness, which the kernel reports once it is done with the
-/// connection either way, and [`outcome`] then says which way it went. The socket is registered
-/// before that wait and stays registered for the traffic that follows.
+/// zocket makes the socket non-blocking before it connects it, so a connection the kernel cannot
+/// complete straight away, which zocket reports as under way, is waited for on `runtime` instead of
+/// on the calling thread: the wait is for writable readiness, which the kernel reports once it is
+/// done with the connection either way, and [`outcome`] then says which way it went. The socket is
+/// registered before that wait and stays registered for the traffic that follows.
 #[cfg(feature = "tcp")]
 pub(super) async fn connect<M>(
     runtime: &Runtime<M>,
-    domain: Domain,
-    address: &SockAddr,
+    address: &std::net::SocketAddr,
 ) -> io::Result<AsyncIo<std::net::TcpStream, M>>
 where
     M: Mode,
 {
-    let socket = Socket::new(domain, Type::STREAM, None)?;
-    socket.set_nonblocking(true)?;
-    let under_way = match socket.connect(address) {
-        Ok(()) => false,
-        Err(e) if is_in_progress(&e) => true,
-        Err(e) => return Err(e),
-    };
+    let connection = zocket::connect_tcp_nonblocking(address)?;
 
-    let io = AsyncIo::from_nonblocking(runtime, std::net::TcpStream::from(socket))?;
-    if under_way {
+    let io = AsyncIo::from_nonblocking(runtime, connection.stream)?;
+    if connection.under_way {
         io.write_with(outcome).await?;
     }
 
     Ok(io)
-}
-
-/// Whether `error` says the kernel is still working on the connection.
-#[cfg(feature = "tcp")]
-fn is_in_progress(error: &io::Error) -> bool {
-    #[cfg(any(unix, target_os = "wasi"))]
-    {
-        error.raw_os_error() == Some(libc::EINPROGRESS)
-    }
-    #[cfg(windows)]
-    {
-        error.kind() == io::ErrorKind::WouldBlock
-    }
 }
 
 /// What has become of a connection the kernel took over.
@@ -144,7 +121,9 @@ where
     {
         match socket.take_error()? {
             #[cfg(target_os = "wasi")]
-            Some(e) if is_in_progress(&e) => Err(io::ErrorKind::WouldBlock.into()),
+            Some(e) if e.raw_os_error() == Some(libc::EINPROGRESS) => {
+                Err(io::ErrorKind::WouldBlock.into())
+            }
             Some(e) => Err(e),
             None => match socket.peer() {
                 Ok(()) => Ok(()),
