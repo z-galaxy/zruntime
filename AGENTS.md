@@ -71,20 +71,19 @@ work that must not block. Each operation spends the cooperative budget (see "Coo
 The module needs no runtime and works under any executor. It builds on WASI too, with a few
 differences that the WASI paragraph below lists.
 
-A non-default `tcp` feature, which implies `runtime` and adds the `socket2` and `zocket`
-dependencies, gives the `zruntime::net` module's TCP sockets, `TcpListener` and `TcpStream`, as smol
-has in `smol::net`. They run on a `Runtime` of either flavour, connect without blocking the thread,
-take socket addresses rather than host names, and implement `futures-io`'s `AsyncRead` and
-`AsyncWrite`. Their streams connect through zocket's `connect_tcp_nonblocking`, which says whether
-it left the connection under way, and only such a connection is waited for. zbus keeps a socket
-layer of its own, which drives its sockets through whichever runtime a connection runs on. A
-non-default `udp` feature, which implies `runtime` and adds no dependency, gives the module's
-`UdpSocket`, likewise. A non-default `unix` feature, which implies `runtime` and adds the `zocket`
-dependency, gives the `zruntime::net::unix` module's `UnixListener`, `UnixStream` and
-`UnixDatagram`, on unix only: on Windows and WASI it builds nothing. Its streams connect through
-zocket's `connect_nonblocking`, which says whether it left the connection under way, and only such a
-connection is asked after: one that was made, and that its peer has closed since, has no peer, as
-one under way has none yet.
+A non-default `tcp` feature, which implies `runtime` and adds the `zocket` dependency, gives the
+`zruntime::net` module's TCP sockets, `TcpListener` and `TcpStream`, as smol has in `smol::net`.
+They run on a `Runtime` of either flavour, connect without blocking the thread, take socket
+addresses rather than host names, and implement `futures-io`'s `AsyncRead` and `AsyncWrite`. Their
+streams connect through zocket's `connect_tcp_nonblocking`, which says whether it left the
+connection under way, and only such a connection is waited for. zbus keeps a socket layer of its
+own, which drives its sockets through whichever runtime a connection runs on. A non-default `udp`
+feature, which implies `runtime` and adds no dependency, gives the module's `UdpSocket`, likewise. A
+non-default `unix` feature, which implies `runtime` and adds the `zocket` dependency, gives the
+`zruntime::net::unix` module's `UnixListener`, `UnixStream` and `UnixDatagram`, on unix only: on
+Windows and WASI it builds nothing. Its streams connect through zocket's `connect_nonblocking`,
+which says whether it left the connection under way, and only such a connection is asked after: one
+that was made, and that its peer has closed since, has no peer, as one under way has none yet.
 
 A non-default `process` feature, which implies `runtime` and `unblock` and adds `windows-sys`'s
 `Win32_Foundation` and `Win32_System_Threading` features on Windows, gives `zruntime::process`:
@@ -133,13 +132,12 @@ differences: a path reaches only the directories the host lends the program (`wa
 there is no `unix` or `windows` module; and `File` has its `AsFd`, `AsRawFd` and `From<OwnedFd>`
 impls there as on unix. `std::thread::park` returns at once on WASI, so nothing reachable there may
 wait in a park for another thread. The `tcp` and `udp` sockets work on preview 2; preview 1 cannot
-create a socket, so socket2, which does not build for it, is no dependency there, and the
-constructors that create one fail with `Unsupported` (a TCP socket's `from_std` takes one the host
-handed in). Preview 1 has no UDP at all: std fails every operation of its UDP socket there, so
-`UdpSocket::from_std` fails too. The `unix`, `process` and `signal` features build nothing on
-WASI. `ci/wasi` is a crate of its own that runs the runtime, the shared runtimes, the `fs` module
-and the sockets on both previews under wasmtime, with a host directory lent to it as `/data` for
-the files of the `fs` module.
+create a socket, so zocket builds nothing there, and the constructors that create one fail with
+`Unsupported` (a TCP socket's `from_std` takes one the host handed in). Preview 1 has no UDP at all:
+std fails every operation of its UDP socket there, so `UdpSocket::from_std` fails too. The `unix`,
+`process` and `signal` features build nothing on WASI. `ci/wasi` is a crate of its own that runs the
+runtime, the shared runtimes, the `fs` module and the sockets on both previews under wasmtime, with
+a host directory lent to it as `/data` for the files of the `fs` module.
 
 It is a single crate at the repository root — not a workspace.
 
