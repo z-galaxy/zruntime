@@ -99,7 +99,7 @@ tracing = { version = "0.1.44", default-features = false, features = ["std"], op
 # WASI's preview 2, the `unix` feature alone pulls it in unused: the `tcp` feature needs it there,
 # and a feature cannot name a dependency for some platforms alone.
 [target.'cfg(not(all(target_os = "wasi", target_env = "p1")))'.dependencies]
-zocket = { version = "0.2.0", optional = true }
+zocket = { version = "0.2.1", optional = true }
 
 # The calls that the runtime makes to the OS on unix and on WASI.
 [target.'cfg(any(unix, target_os = "wasi"))'.dependencies]
@@ -122,13 +122,6 @@ uds_windows = "1.2.1"
 criterion = { version = "6.0.0", package = "codspeed-criterion-compat", features = ["async"] }
 futures = { version = "0.3.34", default-features = false, features = ["std", "executor"] }
 ntest = "0.9.5"
-
-# The next release of zocket adds what the `unix` and `tcp` features need: a non-blocking connection
-# to a unix socket on every unix platform, and to a TCP socket on every platform, which tells
-# whether it is under way. Until it is out, zruntime builds on a commit of zocket.
-[patch.crates-io.zocket]
-git = "https://github.com/z-galaxy/zocket"
-rev = "9bafd1cf099b306b98811b9d2c850484d72f0595"
 
 # A single codegen unit, so that how the compiler splits a crate into units, and so what it
 # inlines, cannot shift the numbers when unrelated code changes.
