@@ -123,6 +123,13 @@ futures = { version = "0.3.34", default-features = false, features = ["std", "ex
 ntest = "0.9.5"
 socket2 = { version = "0.6.5", features = ["all"] }
 
+# The next release of zocket adds what the `unix` feature needs: a non-blocking connection to a unix
+# socket on every unix platform, which tells whether it is under way. Until it is out, zruntime
+# builds on a commit of zocket.
+[patch.crates-io.zocket]
+git = "https://github.com/z-galaxy/zocket"
+rev = "9145cb48b93e905f4f99a8ce8881c36c4c62dfea"
+
 # A single codegen unit, so that how the compiler splits a crate into units, and so what it
 # inlines, cannot shift the numbers when unrelated code changes.
 [profile.bench]
