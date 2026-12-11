@@ -1003,9 +1003,10 @@ checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
 [[package]]
 name = "zocket"
 version = "0.2.0"
-source = "git+https://github.com/z-galaxy/zocket?rev=9145cb48b93e905f4f99a8ce8881c36c4c62dfea#9145cb48b93e905f4f99a8ce8881c36c4c62dfea"
+source = "git+https://github.com/z-galaxy/zocket?rev=9bafd1cf099b306b98811b9d2c850484d72f0595#9bafd1cf099b306b98811b9d2c850484d72f0595"
 dependencies = [
  "libc",
+ "windows-sys",
 ]
 
 [[package]]

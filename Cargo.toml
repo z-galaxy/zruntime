@@ -52,7 +52,7 @@ unblock = ["dep:futures-io", "dep:futures-core"]
 fs = ["dep:futures-io", "dep:futures-core"]
 # The `net` module's TCP sockets: `TcpListener` and `TcpStream`. On `wasm32-wasip1`, which cannot
 # create a socket, they can only be made from a std socket that the host handed in.
-tcp = ["runtime", "dep:socket2"]
+tcp = ["runtime", "dep:socket2", "dep:zocket"]
 # The `net` module's UDP socket: `UdpSocket`. It builds on `wasm32-wasip1`, but does not work
 # there: that target has no UDP.
 udp = ["runtime"]
@@ -97,6 +97,13 @@ tracing = { version = "0.1.44", default-features = false, features = ["std"], op
 # on that target it then pulls in nothing.
 [target.'cfg(not(all(target_os = "wasi", target_env = "p1")))'.dependencies]
 socket2 = { version = "0.6.5", optional = true }
+# Connects the TCP streams of the `net` module and the streams of the `net::unix` module without
+# blocking, and writes to the sockets of `net::unix` with `MSG_NOSIGNAL`, where the platform has it.
+# Left out on `wasm32-wasip1`, which cannot create a socket and which zocket builds nothing for. A
+# feature can still name it as `dep:zocket`; on that target it then pulls in nothing. On Windows and
+# WASI's preview 2, the `unix` feature alone pulls it in unused: the `tcp` feature needs it there,
+# and a feature cannot name a dependency for some platforms alone.
+zocket = { version = "0.2.0", optional = true }
 
 # The calls that the runtime makes to the OS on unix and on WASI.
 [target.'cfg(any(unix, target_os = "wasi"))'.dependencies]
@@ -106,9 +113,6 @@ libc = { version = "0.2.191", optional = true }
 # found it: `errno` reaches it on each platform.
 [target."cfg(unix)".dependencies]
 errno = { version = "0.3.14", default-features = false, optional = true }
-# Connects the streams of the `net::unix` module without blocking, and writes to its sockets with
-# `MSG_NOSIGNAL`, where the platform has it.
-zocket = { version = "0.2.0", optional = true }
 
 [target."cfg(windows)".dependencies.windows-sys]
 version = "0.61.2"
@@ -124,12 +128,12 @@ futures = { version = "0.3.34", default-features = false, features = ["std", "ex
 ntest = "0.9.5"
 socket2 = { version = "0.6.5", features = ["all"] }
 
-# The next release of zocket adds what the `unix` feature needs: a non-blocking connection to a unix
-# socket on every unix platform, which tells whether it is under way. Until it is out, zruntime
-# builds on a commit of zocket.
+# The next release of zocket adds what the `unix` and `tcp` features need: a non-blocking connection
+# to a unix socket on every unix platform, and to a TCP socket on every platform, which tells
+# whether it is under way. Until it is out, zruntime builds on a commit of zocket.
 [patch.crates-io.zocket]
 git = "https://github.com/z-galaxy/zocket"
-rev = "9145cb48b93e905f4f99a8ce8881c36c4c62dfea"
+rev = "9bafd1cf099b306b98811b9d2c850484d72f0595"
 
 # A single codegen unit, so that how the compiler splits a crate into units, and so what it
 # inlines, cannot shift the numbers when unrelated code changes.

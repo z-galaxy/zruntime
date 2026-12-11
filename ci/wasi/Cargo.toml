@@ -18,3 +18,9 @@ zruntime = { path = "../..", default-features = false, features = [
     "udp",
     "fs",
 ] }
+
+# zruntime's TCP sockets connect through a commit of zocket until its next release is out, as
+# zruntime itself does.
+[patch.crates-io.zocket]
+git = "https://github.com/z-galaxy/zocket"
+rev = "9bafd1cf099b306b98811b9d2c850484d72f0595"

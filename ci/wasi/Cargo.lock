@@ -116,6 +116,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "zocket"
+version = "0.2.0"
+source = "git+https://github.com/z-galaxy/zocket?rev=9bafd1cf099b306b98811b9d2c850484d72f0595#9bafd1cf099b306b98811b9d2c850484d72f0595"
+dependencies = [
+ "libc",
+ "windows-sys",
+]
+
+[[package]]
 name = "zruntime"
 version = "0.2.4"
 dependencies = [
@@ -124,6 +133,7 @@ dependencies = [
  "libc",
  "socket2",
  "windows-sys",
+ "zocket",
 ]
 
 [[package]]
