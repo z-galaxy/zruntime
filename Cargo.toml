@@ -122,7 +122,6 @@ uds_windows = "1.2.1"
 criterion = { version = "6.0.0", package = "codspeed-criterion-compat", features = ["async"] }
 futures = { version = "0.3.34", default-features = false, features = ["std", "executor"] }
 ntest = "0.9.5"
-socket2 = { version = "0.6.5", features = ["all"] }
 
 # The next release of zocket adds what the `unix` and `tcp` features need: a non-blocking connection
 # to a unix socket on every unix platform, and to a TCP socket on every platform, which tells
