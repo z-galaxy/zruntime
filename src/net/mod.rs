@@ -134,7 +134,24 @@ where
         target_os = "watchos"
     ))]
     {
-        Ok(rustix::net::sockopt::set_socket_nosigpipe(socket, true)?)
+        use std::os::fd::AsRawFd;
+
+        let on: libc::c_int = 1;
+        // SAFETY: `SO_NOSIGPIPE` reads an `int` from the value that the call points to, which `on`
+        // is, and which lives across the call, and the descriptor that `socket` lends is open for
+        // as long as the borrow lasts.
+        let set = unsafe {
+            libc::setsockopt(
+                socket.as_fd().as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_NOSIGPIPE,
+                (&raw const on).cast(),
+                size_of_val(&on) as libc::socklen_t,
+            )
+        };
+        crate::sys::cvt(set)?;
+
+        Ok(())
     }
     #[cfg(not(any(
         target_os = "macos",

@@ -91,7 +91,7 @@ where
 fn is_in_progress(error: &io::Error) -> bool {
     #[cfg(any(unix, target_os = "wasi"))]
     {
-        rustix::io::Errno::from_io_error(error) == Some(rustix::io::Errno::INPROGRESS)
+        error.raw_os_error() == Some(libc::EINPROGRESS)
     }
     #[cfg(windows)]
     {

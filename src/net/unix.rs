@@ -28,7 +28,7 @@ use std::os::linux::net::SocketAddrExt;
 use std::{
     fmt,
     future::poll_fn,
-    io::{self, Read},
+    io::{self, IoSlice, Read},
     net::Shutdown,
     os::{
         fd::{AsFd, AsRawFd, BorrowedFd, RawFd},
@@ -682,11 +682,11 @@ where
     }
 }
 
-// A write is a `send`, not std's `Write for &UnixStream`, which sends with `MSG_NOSIGNAL` only
-// from a release later than this crate's MSRV: a write to a peer that has gone must be an error
-// and never a `SIGPIPE`. The vectored methods are left to the traits' defaults, which write the
-// first buffer that is not empty, so that they send as this does: std's vectored write sends
-// without the flag.
+// A write is zocket's `sendmsg`, which sends with `MSG_NOSIGNAL` where the platform has it, and
+// not std's `Write for &UnixStream`, which does so only from a release later than this crate's
+// MSRV: a write to a peer that has gone must be an error and never a `SIGPIPE`. The vectored
+// methods are left to the traits' defaults, which write the first buffer that is not empty, so
+// that they send as this does: std's vectored write sends without the flag.
 impl<M> AsyncWrite for &UnixStream<M>
 where
     M: Mode,
@@ -696,8 +696,9 @@ where
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        self.io
-            .poll_write_with(cx, |stream| Ok(rustix::net::send(stream, buf, SEND_FLAGS)?))
+        self.io.poll_write_with(cx, |stream| {
+            zocket::sendmsg(stream, &[IoSlice::new(buf)], &[])
+        })
     }
 
     fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -1285,11 +1286,11 @@ where
     /// [`connect`](UnixDatagram::connect), or create it with [`pair`](UnixDatagram::pair).
     pub async fn send(&self, buf: &[u8]) -> io::Result<usize> {
         // Not std's `send`: that is a plain `write(2)`, which raises `SIGPIPE` on the BSDs and on
-        // Apple's platforms after a `shutdown` of the write half. `send(2)` takes `MSG_NOSIGNAL`
-        // where there is one, as a stream's writes do (see `SEND_FLAGS`). `send_to` stays std's,
-        // which sends with that flag where there is one.
+        // Apple's platforms after a `shutdown` of the write half. zocket's `sendmsg` sends with
+        // `MSG_NOSIGNAL` where there is one, as a stream's writes do. `send_to` stays std's, which
+        // sends with that flag where there is one.
         self.io
-            .write_with(|socket| Ok(rustix::net::send(socket, buf, SEND_FLAGS)?))
+            .write_with(|socket| zocket::sendmsg(socket, &[IoSlice::new(buf)], &[]))
             .await
     }
 
@@ -1607,26 +1608,3 @@ fn pathname_sockaddr(path: &Path) -> io::Result<SockAddr> {
 
     SockAddr::unix(path)
 }
-
-/// The flags every write to a stream carries.
-///
-/// `MSG_NOSIGNAL` makes a write to a peer that has gone away an error rather than a signal.
-/// Apple's platforms and Redox have no such flag, so a write there goes without it.
-#[cfg(not(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "tvos",
-    target_os = "visionos",
-    target_os = "watchos",
-    target_os = "redox"
-)))]
-const SEND_FLAGS: rustix::net::SendFlags = rustix::net::SendFlags::NOSIGNAL;
-#[cfg(any(
-    target_os = "macos",
-    target_os = "ios",
-    target_os = "tvos",
-    target_os = "visionos",
-    target_os = "watchos",
-    target_os = "redox"
-))]
-const SEND_FLAGS: rustix::net::SendFlags = rustix::net::SendFlags::empty();
