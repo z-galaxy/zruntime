@@ -5,6 +5,10 @@ This file provides guidance to AI coding agents when working with code in this r
 For contribution conventions — commit-message format, atomic commits, code layout, and
 more — follow the guidelines in [`CONTRIBUTING.md`](CONTRIBUTING.md).
 
+## Code Review Rules
+
+When reviewing a pull request, follow the rules in [`.github/AI_REVIEW.md`](.github/AI_REVIEW.md).
+
 ## Project Overview
 
 zruntime is a simple, single-threaded Rust async runtime: an owned `Runtime<M: Mode = Local>`, a
