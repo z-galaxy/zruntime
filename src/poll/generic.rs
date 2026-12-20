@@ -116,6 +116,15 @@ impl Poller {
     /// Waits until a watched source is ready, `notify` is called or `timeout` passes; `None`
     /// waits without limit.
     pub(crate) fn wait(&self, timeout: Option<Duration>) -> io::Result<Vec<Ready>> {
+        let pollfd = |fd, events| {
+            // SAFETY: `pollfd` holds integers and, on NuttX, raw pointers that `poll` fills in.
+            // Zeroes and null pointers are valid initial values for these fields.
+            let mut entry: libc::pollfd = unsafe { std::mem::zeroed() };
+            entry.fd = fd;
+            entry.events = events;
+
+            entry
+        };
         let watched = self.list.snapshot();
         let mut fds = Vec::with_capacity(watched.len() + 1);
         for &(_key, descriptor, directions) in &watched {
@@ -126,19 +135,11 @@ impl Poller {
             if directions.writable {
                 events |= libc::POLLOUT;
             }
-            fds.push(libc::pollfd {
-                fd: descriptor,
-                events,
-                revents: 0,
-            });
+            fds.push(pollfd(descriptor, events));
         }
         // After the sources, so that each of them has the same index here as in `watched`.
         #[cfg(unix)]
-        fds.push(libc::pollfd {
-            fd: self.wake.read_end().as_raw_fd(),
-            events: libc::POLLIN,
-            revents: 0,
-        });
+        fds.push(pollfd(self.wake.read_end().as_raw_fd(), libc::POLLIN));
         #[cfg(target_os = "wasi")]
         let timeout = Some(if self.woken.swap(false, Ordering::AcqRel) {
             Duration::ZERO
