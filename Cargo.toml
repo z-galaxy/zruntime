@@ -111,7 +111,7 @@ libc = { version = "0.2.191", optional = true }
 errno = { version = "0.3.14", default-features = false, optional = true }
 
 [target."cfg(windows)".dependencies.windows-sys]
-version = "0.61.2"
+version = "0.101.0"
 features = ["Win32_Networking_WinSock"]
 optional = true
 
