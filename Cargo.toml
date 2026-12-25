@@ -121,7 +121,7 @@ uds_windows = "1.2.1"
 [dev-dependencies]
 criterion = { version = "6.0.0", package = "codspeed-criterion-compat", features = ["async"] }
 futures = { version = "0.3.34", default-features = false, features = ["std", "executor"] }
-ntest = "0.9.5"
+ntest = "0.10.0"
 
 # A single codegen unit, so that how the compiler splits a crate into units, and so what it
 # inlines, cannot shift the numbers when unrelated code changes.
