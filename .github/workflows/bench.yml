@@ -129,12 +129,9 @@ jobs:
   # code rather than with the load of whoever shares a hosted runner's host. Keep the job on this
   # one label: two runs are only comparable when measured on the same machine.
   #
-  # The benchmarks are built on a GitHub-hosted runner of the same architecture and the same
-  # release of Ubuntu as the macro runner, which costs nothing, and only run on the macro runner,
-  # so that the minutes of the macro runner go to running them rather than to building them. The
-  # build keeps the id `benchmarks`, which the walltime job had before, as setup-rust's cache key
-  # hashes the id: on the same architecture and release of Ubuntu, it goes on from the cache that
-  # the macro runner saved.
+  # Build the benchmarks on a GitHub-hosted arm64 runner to save CodSpeed minutes. Use a
+  # container with the macro runner's Ubuntu release so the benchmarks link against glibc 2.35.
+  # Linking on the host would make them depend on newer symbols that the macro runner lacks.
   #
   # They aren't worth the macro runner for a draft either, which is pushed to again and again: they
   # run once it is marked as ready for review, and for each push after that. A release changes
@@ -147,12 +144,19 @@ jobs:
     name: Build benchmarks (walltime)
     needs: changes
     runs-on: ubuntu-26.04-arm
+    container: ubuntu:22.04
     if: >-
       ${{ needs.changes.outputs.measured == 'true' && !github.event.pull_request.draft &&
       !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'release-plz-')) &&
       !(github.event_name == 'push' && contains(join(github.event.commits.*.message), '🔖')) }}
     timeout-minutes: 30
     steps:
+      # The base image lacks git for checkout, curl and certificates for rustup, the compiler
+      # and linker for the benchmarks and CodSpeed hooks, and zstd for the Rust cache.
+      - name: Install build dependencies
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends build-essential ca-certificates curl git zstd
       - *checkout
       - *setup-rust
       - name: Build the benchmark targets

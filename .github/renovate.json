@@ -25,6 +25,19 @@
       "commitMessageAction": "⬆️  micro: Update",
       "automerge": true,
       "rebaseWhen": "conflicted"
+    },
+    {
+      "description": "Keep the walltime build container on the CodSpeed macro runner's Ubuntu release.",
+      "matchFileNames": [
+        ".github/workflows/bench.yml"
+      ],
+      "matchDepTypes": [
+        "container"
+      ],
+      "matchDepNames": [
+        "ubuntu"
+      ],
+      "allowedVersions": "22.04"
     }
   ]
 }
