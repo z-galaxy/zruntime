@@ -23,7 +23,7 @@
 use std::{
     future::Future,
     panic::{AssertUnwindSafe, catch_unwind},
-    pin::Pin,
+    pin::{Pin, pin},
     sync::{
         Arc, Barrier,
         atomic::{AtomicBool, AtomicUsize, Ordering},
@@ -447,7 +447,7 @@ fn a_starved_acquire_stops_holding_newcomers_back_before_it_wakes_them() {
         took: AtomicBool::new(false),
     });
     let waker = Waker::from(wake.clone());
-    let mut second = Box::pin(semaphore.acquire());
+    let mut second = pin!(semaphore.acquire());
     let polled = second.as_mut().poll(&mut Context::from_waker(&waker));
     assert!(
         polled.is_pending(),
