@@ -172,6 +172,12 @@ where
     /// descriptor left closes the connection instead: the error does not repeat, but the connection
     /// is lost.
     ///
+    /// On Apple's platforms, the stream has `SO_NOSIGPIPE` from the listener, unless its connection
+    /// was made before [`from_std`](UnixListener::from_std) set that option there. If the option
+    /// can not be set on such a stream any more, as the peer has gone, this fails with
+    /// [`ConnectionAborted`](io::ErrorKind::ConnectionAborted). The next call takes the next
+    /// connection.
+    ///
     /// # Cancel safety
     ///
     /// Dropping the future before it completes gives up the wait. No connection is lost: a
@@ -1545,8 +1551,17 @@ where
         stream: std::os::unix::net::UnixStream,
         address: SocketAddr,
     ) -> io::Result<(UnixStream<M>, SocketAddr)> {
-        // std's `accept` leaves the accepted socket in blocking mode on Linux, which `from_std`
-        // sets right.
-        UnixStream::from_std(&self.io.runtime(), stream).map(|stream| (stream, address))
+        // std's `accept` leaves the accepted socket in blocking mode on Linux.
+        stream.set_nonblocking(true)?;
+        // On Apple's platforms this fails with `EINVAL` if the stream did not get `SO_NOSIGPIPE`
+        // from the listener, and its peer has gone. A caller would take that for the error of a
+        // socket that is not listening.
+        set_nosigpipe(&stream).map_err(|e| match e.raw_os_error() {
+            Some(libc::EINVAL) => io::Error::from_raw_os_error(libc::ECONNABORTED),
+            _ => e,
+        })?;
+        let io = AsyncIo::from_nonblocking(&self.io.runtime(), stream)?;
+
+        Ok((UnixStream { io }, address))
     }
 }
