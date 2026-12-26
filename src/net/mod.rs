@@ -117,10 +117,14 @@ pub use udp::UdpSocket;
 /// Makes a write to `socket`, once its peer has gone, fail rather than raise `SIGPIPE`, on
 /// Apple's platforms, and does nothing elsewhere.
 ///
-/// Those platforms have no `MSG_NOSIGNAL` for a write to ask for that with, so the socket sees to
-/// it itself, through its `SO_NOSIGPIPE` option. std and zocket set the option on the sockets they
-/// make, but std's `pair` sets it on neither socket, and a socket handed to a `from_std` may come
-/// from elsewhere.
+/// Those platforms got `MSG_NOSIGNAL`, for a write to ask for that with, only in macOS 11 and iOS
+/// 14, and std's writes do not pass it there. So the socket sees to it itself, through its
+/// `SO_NOSIGPIPE` option. std and zocket set the option on the sockets they make, but std's `pair`
+/// sets it on neither socket, and a socket handed to a `from_std` may come from elsewhere. A
+/// listener passes it on to the connections made to it.
+///
+/// By default, those platforms let no option of a socket be set once both its directions are shut,
+/// as they are when its peer has gone, so this sets the option only on a socket that lacks it.
 #[cfg(any(feature = "tcp", all(feature = "unix", unix)))]
 pub(crate) fn set_nosigpipe<S>(socket: &S) -> io::Result<()>
 where
@@ -135,6 +139,10 @@ where
     ))]
     {
         use std::os::fd::AsRawFd;
+
+        if nosigpipe(socket)? {
+            return Ok(());
+        }
 
         let on: libc::c_int = 1;
         // SAFETY: `SO_NOSIGPIPE` reads an `int` from the value that the call points to, which `on`
@@ -165,4 +173,40 @@ where
 
         Ok(())
     }
+}
+
+/// Whether `socket` has the `SO_NOSIGPIPE` option, which [`set_nosigpipe`] sets.
+#[cfg(all(
+    any(feature = "tcp", feature = "unix"),
+    any(
+        target_os = "macos",
+        target_os = "ios",
+        target_os = "tvos",
+        target_os = "visionos",
+        target_os = "watchos"
+    )
+))]
+pub(crate) fn nosigpipe<S>(socket: &S) -> io::Result<bool>
+where
+    S: AsSource,
+{
+    use std::os::fd::AsRawFd;
+
+    let mut on: libc::c_int = 0;
+    let mut len = size_of_val(&on) as libc::socklen_t;
+    // SAFETY: `SO_NOSIGPIPE` writes an `int` to where the call points, which `on` is, and the
+    // length of it to `len`, which holds the size of `on` until then. Both live across the call,
+    // and the descriptor that `socket` lends is open for as long as the borrow lasts.
+    let got = unsafe {
+        libc::getsockopt(
+            socket.as_fd().as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_NOSIGPIPE,
+            (&raw mut on).cast(),
+            &raw mut len,
+        )
+    };
+    crate::sys::cvt(got)?;
+
+    Ok(on != 0)
 }

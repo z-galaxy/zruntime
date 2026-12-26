@@ -51,7 +51,11 @@ use ntest::timeout;
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use super::leave_room_for_one;
+#[cfg(target_vendor = "apple")]
+use super::unset_nosigpipe;
 use super::{DELAY, after, counting_polls, in_both_modes, pattern};
+#[cfg(target_vendor = "apple")]
+use crate::net::nosigpipe;
 use crate::{
     Local, Mode, Runtime, Shared, SharedRuntime,
     coop::{self, budgeted, spend},
@@ -910,6 +914,59 @@ in_both_modes! {
             let mut received = [0; 4];
             server.read_exact(&mut received).await.unwrap();
             assert_eq!(&received, b"here");
+        });
+    }
+}
+
+in_both_modes! {
+    /// A connection whose peer has gone by the time it is accepted is accepted like any other, and
+    /// what the peer wrote before it went is there to read.
+    ///
+    /// On Apple's platforms no option of the socket can be set any more by then, `SO_NOSIGPIPE`
+    /// included, which the stream has from its listener.
+    fn a_connection_whose_peer_has_gone_is_accepted<M>() {
+        let runtime = Runtime::<M>::new().unwrap();
+        let directory = Directory::new("peer-gone");
+        let path = directory.socket("listener");
+        let listener = UnixListener::bind(&runtime, &path).unwrap();
+        {
+            let mut peer = std::os::unix::net::UnixStream::connect(&path).unwrap();
+            peer.write_all(b"bye").unwrap();
+        }
+
+        runtime.block_on(async {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut received = Vec::new();
+            stream.read_to_end(&mut received).await.unwrap();
+
+            assert_eq!(received, b"bye");
+            #[cfg(target_vendor = "apple")]
+            assert!(nosigpipe(&stream).unwrap());
+        });
+    }
+}
+
+in_both_modes! {
+    /// A connection that was made before the listener had `SO_NOSIGPIPE`, and whose peer has gone
+    /// since, cannot get the option any more. Accepting it fails with `ConnectionAborted`, and the
+    /// next `accept` takes the connection that was made after it.
+    #[cfg(target_vendor = "apple")]
+    fn a_connection_that_cannot_get_nosigpipe_is_aborted<M>() {
+        let runtime = Runtime::<M>::new().unwrap();
+        let directory = Directory::new("aborted");
+        let path = directory.socket("listener");
+        let std_listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        unset_nosigpipe(&std_listener);
+        let _ = std::os::unix::net::UnixStream::connect(&path).unwrap();
+        let listener = UnixListener::from_std(&runtime, std_listener).unwrap();
+
+        runtime.block_on(async {
+            let error = listener.accept().await.unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::ConnectionAborted);
+
+            let _client = UnixStream::connect(&runtime, &path).await.unwrap();
+            let (stream, _) = listener.accept().await.unwrap();
+            assert!(nosigpipe(&stream).unwrap());
         });
     }
 }

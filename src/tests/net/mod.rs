@@ -13,9 +13,12 @@
 use std::net::{Ipv4Addr, SocketAddr};
 #[cfg(feature = "tcp")]
 use std::net::{TcpListener, TcpStream};
-#[cfg(all(
-    any(feature = "tcp", feature = "unix"),
-    any(target_os = "linux", target_os = "android")
+#[cfg(any(
+    all(
+        any(feature = "tcp", feature = "unix"),
+        any(target_os = "linux", target_os = "android")
+    ),
+    all(feature = "unix", target_vendor = "apple")
 ))]
 use std::os::fd::{AsFd, AsRawFd};
 use std::{
@@ -186,6 +189,25 @@ fn leave_room_for_one(listener: &impl AsFd) {
     // descriptor open across the call.
     let listened = crate::sys::cvt(unsafe { libc::listen(listener.as_fd().as_raw_fd(), 0) });
     listened.expect("a socket that listens can listen again");
+}
+
+/// Clears `SO_NOSIGPIPE` on `listener`, so that the connections queued before a `from_std` do not
+/// get it from there. A listener that std did not make may lack the option too.
+#[cfg(all(feature = "unix", target_vendor = "apple"))]
+fn unset_nosigpipe(listener: &impl AsFd) {
+    let off: libc::c_int = 0;
+    // SAFETY: `SO_NOSIGPIPE` reads an `int` from the value that the call points to, which `off`
+    // is, and which lives across the call, and `listener` keeps the descriptor open across it.
+    let unset = crate::sys::cvt(unsafe {
+        libc::setsockopt(
+            listener.as_fd().as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_NOSIGPIPE,
+            (&raw const off).cast(),
+            size_of_val(&off) as libc::socklen_t,
+        )
+    });
+    unset.expect("an option of a socket that listens can be set");
 }
 
 /// The loopback address a socket binds to, with port `0` for the system to pick a free port.
