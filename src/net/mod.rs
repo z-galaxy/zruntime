@@ -117,10 +117,10 @@ pub use udp::UdpSocket;
 /// Makes a write to `socket`, once its peer has gone, fail rather than raise `SIGPIPE`, on
 /// Apple's platforms, and does nothing elsewhere.
 ///
-/// Those platforms have no `MSG_NOSIGNAL` for a write to ask for that with, so the socket sees to
-/// it itself, through its `SO_NOSIGPIPE` option. std and zocket set the option on the sockets they
-/// make, but std's `pair` sets it on neither socket, and a socket handed to a `from_std` may come
-/// from elsewhere.
+/// Those platforms got `MSG_NOSIGNAL`, for a write to ask for that with, only in macOS 11 and iOS
+/// 14, and std's writes do not pass it there. So the socket sees to it itself, through its
+/// `SO_NOSIGPIPE` option. std and zocket set the option on the sockets they make, but std's `pair`
+/// sets it on neither socket, and a socket handed to a `from_std` may come from elsewhere.
 #[cfg(any(feature = "tcp", all(feature = "unix", unix)))]
 pub(crate) fn set_nosigpipe<S>(socket: &S) -> io::Result<()>
 where

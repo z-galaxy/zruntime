@@ -582,8 +582,9 @@ where
     /// tasks can do this at once.
     ///
     /// On unix, a write to a peer that has gone away raises `SIGPIPE` unless the operation sends
-    /// with `MSG_NOSIGNAL`, as the writes of this type do. Apple's platforms have no such flag, so
-    /// there the stream has `SO_NOSIGPIPE` set instead, which makes such a write fail too.
+    /// with `MSG_NOSIGNAL`, as the writes of this type do. Apple's platforms got that flag only in
+    /// macOS 11 and iOS 14, so there the stream also has `SO_NOSIGPIPE` set, which makes such a
+    /// write fail without the flag too.
     ///
     /// # Cancel safety
     ///
@@ -1371,8 +1372,9 @@ where
     /// tasks can do this at once.
     ///
     /// On unix, a write to a peer that has gone away raises `SIGPIPE` unless the operation sends
-    /// with `MSG_NOSIGNAL`, as the writes of this type do. Apple's platforms have no such flag, so
-    /// there the socket has `SO_NOSIGPIPE` set instead, which makes such a write fail too.
+    /// with `MSG_NOSIGNAL`, as the writes of this type do. Apple's platforms got that flag only in
+    /// macOS 11 and iOS 14, so there the socket also has `SO_NOSIGPIPE` set, which makes such a
+    /// write fail without the flag too.
     ///
     /// The wait for the socket to be writable only works for a datagram to the socket's connected
     /// peer, sent without an address of its own. Linux reports a socket that sends to an address of
