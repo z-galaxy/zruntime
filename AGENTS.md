@@ -167,7 +167,8 @@ RUSTFLAGS="--cfg zruntime_kqueue" cargo test --all-features
 # Format code (requires nightly)
 cargo +nightly fmt --all
 
-# Lint with clippy
+# Lint with clippy, with the default features and then with every feature on
+cargo clippy --all-targets -- -D warnings
 cargo clippy --all-targets --all-features -- -D warnings
 
 # Lint the pollers no CI runner waits on by default, as CI does: `poll(2)` on the host and on
