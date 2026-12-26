@@ -84,6 +84,10 @@ signal = [
 # on kqueue on Apple's platforms, so that CI can run the tests on those pollers.
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(zruntime_poll)", "cfg(zruntime_kqueue)"] }
 
+[lints.clippy]
+# Use `<module>/mod.rs` when a module has submodules in separate files.
+self_named_module_files = "warn"
+
 [dependencies]
 futures-core = { version = "0.3.34", default-features = false, optional = true }
 futures-io = { version = "0.3.34", optional = true }
