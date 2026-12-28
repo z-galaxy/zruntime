@@ -116,7 +116,9 @@ process ID. Dropping a `Child` leaves the process running unless `kill_on_drop(t
 still-running child that is let go of is reaped from a thread of that same pool unless
 `reap_on_drop(false)`, so that the waits of a program that lets go of, or waits for, many
 long-running children never fill the pool that the rest of the blocking work shares. It builds
-nothing on WASI, which has no child processes.
+nothing on WASI, which has no child processes. Redox has neither a descriptor to watch for the exit
+nor a call that waits for it and leaves the child unreaped: a wait there looks at the status of the
+child every 10 ms, on a timer of the runtime.
 
 A non-default `signal` feature, which implies `runtime` and adds `errno` on unix, for the C
 library's `errno`, which a handler puts back as it found it, and `windows-sys`'s `Win32_Foundation`
@@ -315,8 +317,8 @@ src/
 │                 # I/O
 ├── process/      # [process feature, not on WASI] Async child processes: mod.rs, Command and
 │                 # Child, and the pool that the waits for children run on; stdio.rs, the pipes;
-│                 # exit/, the wait for a child's exit: kqueue.rs (Apple, the BSDs), pool.rs
-│                 # (elsewhere, behind a pidfd on Linux)
+│                 # exit/, the wait for a child's exit: kqueue.rs (Apple, the BSDs), timer.rs
+│                 # (Redox), pool.rs (elsewhere, behind a pidfd on Linux)
 ├── signal/       # [signal feature, not on WASI] Async signals: mod.rs, Signals, Signal and the
 │                 # registry of listeners that every runtime shares; unix.rs, the handler, the
 │                 # pipe it wakes the listeners through, and sigaction; windows.rs, the console's
@@ -789,7 +791,7 @@ which such a panic then drops, giving back what it took over.
   pool that the waits for children run on (`mod.rs`), the pipes to a child (`stdio.rs`), and the
   wait for a child's exit (`exit/`), which the reactor watches through a kqueue of the child's own
   on Apple's platforms and the BSDs (`kqueue.rs`) and a pidfd on Linux, and a thread of the `WAITS`
-  pool runs elsewhere (`pool.rs`)
+  pool runs elsewhere (`pool.rs`), but on Redox, whose wait is a pause on a timer (`timer.rs`)
 - `src/signal/`: [signal feature] Async signals: `Signals`, `Signal` and the registry of listeners
   that every runtime shares (`mod.rs`), the handler that marks a signal arrived, the pipe it wakes
   the listeners through and the `sigaction`s that take a signal over and give it back on unix

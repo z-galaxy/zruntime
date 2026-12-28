@@ -645,8 +645,7 @@ in_both_modes! {
 in_both_modes! {
     /// A child dropped after a wait for it was given up on is reaped as well. Where the wait runs
     /// on the pool, the one that was left running and the one the drop starts are both for the same
-    /// process, which is collected once; where the runtime watches for the exit, the drop's is the
-    /// only one.
+    /// process, which is collected once; elsewhere, the drop's is the only one.
     #[cfg(unix)]
     fn a_child_dropped_after_a_given_up_wait_is_reaped<M>() {
         let runtime = Runtime::<M>::new().unwrap();

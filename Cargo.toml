@@ -63,9 +63,9 @@ udp = ["runtime", "unblock"]
 # unix only: it builds nothing on Windows or WASI.
 unix = ["runtime", "dep:zocket"]
 # The `process` module: async child processes, as `Command`, `Child` and the pipes to a child; it
-# needs `unblock` for the pipes on Windows, and for the pool of threads that waits for a child where
-# the runtime cannot watch for its exit and collects one that is dropped while it runs on unix. It
-# builds nothing on WASI, which has no child processes.
+# needs `unblock` for the pipes on Windows, and for a pool of threads. On some platforms, such as
+# Windows, a thread of that pool waits for a child to exit. On unix, one collects a child that is
+# dropped while it runs. The feature builds nothing on WASI, which has no child processes.
 process = [
     "runtime",
     "unblock",

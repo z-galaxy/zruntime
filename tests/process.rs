@@ -30,10 +30,9 @@ use zruntime::{
 /// and, on unix, a child that is dropped while its process runs is reaped.
 ///
 /// The waits for children have a pool of their own, so none of them waits for a thread of
-/// `unblock()`'s, which the test holds until it has seen both done. Where the runtime watches for
-/// the exit of a child, as it does on Linux through a pidfd, the status needs no thread, and
-/// resolves either way. Where it cannot, as on Windows, the wait for the exit is blocking work, and
-/// that it resolves is what shows the wait ran on the pool of its own.
+/// `unblock()`'s, which the test holds until it has seen both done. The reaping runs on the pool
+/// for waits on every unix. The wait for the status runs there on some platforms, such as Windows.
+/// On the others, such as Linux with a pidfd, it needs no thread, and resolves either way.
 #[test]
 #[ntest::timeout(30000)]
 fn children_are_waited_for_while_blocking_work_fills_the_pool() {
@@ -65,8 +64,8 @@ fn children_are_waited_for_while_blocking_work_fills_the_pool() {
 
     // The child reads its input to its end before it exits, and the test holds the pipe to that
     // input until the wait for the exit is under way: the first look at the status finds the child
-    // running, then, and starts the wait that needs a thread where the runtime does not watch for
-    // the exit. A child that had exited before that look would be collected by it, with no wait at
+    // running, then, and starts the wait. That wait needs a thread on platforms that use the pool
+    // for waits. A child that had exited before that look would be collected by it, with no wait at
     // all. Closing the pipe takes no thread of the full pool: the runtime watches it on unix, and
     // on Windows a pipe with no operation in flight closes as it is dropped. The other streams are
     // inherited, so that no other pipe is in the way. A wait that never ends is given up on, so

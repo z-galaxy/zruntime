@@ -13,9 +13,14 @@
 //! has exited. Where it cannot, which is on Android, on Windows, on the other unix systems, and on
 //! a Linux that has no pidfd to give, the wait runs as blocking work on a thread of the pool kept
 //! for the waits for children, apart from that of [`unblock()`](crate::unblock()).
+//!
+//! Redox is the exception. It has nothing to watch and no call that waits for the exit and leaves
+//! the child unreaped, so nothing tells of the exit there. Its `wait` resolves after a short pause
+//! instead, for `Child::status` to look at the status again.
 
 // A kqueue of the child's own on Apple's platforms and the BSDs, which have no wait on the pool to
-// fall back on, and the pool elsewhere, with a pidfd in front of it on Linux.
+// fall back on, a pause on the runtime's timer on Redox, and the pool elsewhere, with a pidfd in
+// front of it on Linux.
 #[cfg(any(
     target_vendor = "apple",
     target_os = "freebsd",
@@ -33,12 +38,18 @@ mod kqueue;
 ))]
 pub(super) use kqueue::Exit;
 
+#[cfg(target_os = "redox")]
+mod timer;
+#[cfg(target_os = "redox")]
+pub(super) use timer::Exit;
+
 #[cfg(not(any(
     target_vendor = "apple",
     target_os = "freebsd",
     target_os = "netbsd",
     target_os = "openbsd",
-    target_os = "dragonfly"
+    target_os = "dragonfly",
+    target_os = "redox"
 )))]
 mod pool;
 #[cfg(not(any(
@@ -46,6 +57,7 @@ mod pool;
     target_os = "freebsd",
     target_os = "netbsd",
     target_os = "openbsd",
-    target_os = "dragonfly"
+    target_os = "dragonfly",
+    target_os = "redox"
 )))]
 pub(super) use pool::Exit;
