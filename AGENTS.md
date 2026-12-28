@@ -293,6 +293,7 @@ src/
 │                 # each message to one receiver, and what sync::mpmc shares with it, likewise
 ├── fs/           # [fs feature] Async filesystem access, each operation run within the poll of
 │                 # its future, with no use of the runtime
+├── id_map.rs     # [runtime feature] IdMap: a map keyed by ids from a counter, hashed as themselves
 ├── lock/         # [lock feature] Mutex, RwLock, Semaphore, Barrier and OnceCell for the tasks of
 │                 # one thread, built on Event, with no use of the runtime, and what sync::lock
 │                 # shares with them: the states of the RwLock and the Barrier (state.rs in the

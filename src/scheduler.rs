@@ -44,10 +44,8 @@
 
 use std::{
     borrow::{Borrow, Cow},
-    collections::HashMap,
     fmt,
     future::{Future, poll_fn},
-    hash::{BuildHasherDefault, Hasher},
     io, mem,
     panic::{AssertUnwindSafe, Location, catch_unwind, resume_unwind},
     pin::{Pin, pin},
@@ -62,6 +60,7 @@ use std::{
 
 use crate::{
     Local, Mode, Shared, coop,
+    id_map::IdMap,
     log::error,
     mode::sealed::Lock,
     runtime::{Core, Remote},
@@ -86,7 +85,7 @@ where
     pub(crate) fn new(remote: Arc<Remote>) -> Self {
         Self {
             tasks: Lock::new(Tasks {
-                slots: HashMap::default(),
+                slots: IdMap::default(),
                 next_id: 0,
             }),
             remote,
@@ -853,33 +852,10 @@ where
 {
     /// Keyed, rather than a list to scan: a server handing each request a task of its own would
     /// make a scan per completion quadratic under a burst of them.
-    slots: HashMap<u64, Slot<M>, BuildHasherDefault<IdHasher>>,
+    slots: IdMap<u64, Slot<M>>,
     /// The id the next task gets. Never handed out twice, so that a stale id in the ready queue
     /// can only ever name a task that is gone, never a newer one in its place.
     next_id: u64,
-}
-
-/// Hashes a task id as itself.
-///
-/// Ids come from a counter, so they are spread as evenly as a hash could spread them, and the
-/// default hasher's defence against chosen keys buys nothing for keys no caller chooses.
-#[derive(Default)]
-struct IdHasher(u64);
-
-impl Hasher for IdHasher {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-
-    fn write(&mut self, bytes: &[u8]) {
-        for byte in bytes {
-            self.0 = (self.0 << 8) | u64::from(*byte);
-        }
-    }
-
-    fn write_u64(&mut self, id: u64) {
-        self.0 = id;
-    }
 }
 
 /// One task, and what it is up to.
