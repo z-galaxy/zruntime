@@ -377,9 +377,9 @@ runtime that starts a test binary has the signal ignored.
 its state. `Local` builds it from `Rc`/`RefCell`/`Cell`, stays on its thread, and runs any
 `'static` future; `Shared` builds it from `Arc`/`Mutex`, is `Send + Sync` by auto traits alone (the
 runtime has no `unsafe impl`: the library's only ones are the `Send` and `Sync` impls of
-`sync::lock`), and runs `Send` futures. The sealed trait in `mode.rs` is the single place that names
-which: everything else in `scheduler/`, `reactor.rs` and `runtime.rs` is written once, generic
-over `M`.
+`sync::lock` and, on Haiku, the `Send` impl of the actions that `signal` keeps), and runs `Send`
+futures. The sealed trait in `mode.rs` is the single place that names which: everything else in
+`scheduler/`, `reactor.rs` and `runtime.rs` is written once, generic over `M`.
 
 **Two flavours of the event, the channels and the locks**: `Event`, `broadcast`, `mpmc` and `lock`
 at the root of the crate are for the tasks of one thread, and keep their state in
