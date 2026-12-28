@@ -244,7 +244,14 @@ cargo check --all-features --target x86_64-pc-windows-gnu
 cargo check --all-features --target x86_64-apple-darwin
 cargo check --all-features --target x86_64-unknown-freebsd
 cargo check --all-features --target x86_64-unknown-netbsd
+cargo check --all-features --target x86_64-unknown-redox
 cargo check --all-features --target aarch64-linux-android
+
+# Check the builds for the platforms that rustup has no std for, with one built from source, as CI
+# does (needs nightly, with its rust-src component)
+cargo +nightly check -Z build-std --all-targets --all-features --target x86_64-unknown-openbsd
+cargo +nightly check -Z build-std --all-targets --all-features --target x86_64-unknown-dragonfly
+cargo +nightly check -Z build-std --all-targets --all-features --target x86_64-unknown-haiku
 ```
 
 ### Documentation
