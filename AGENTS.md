@@ -599,10 +599,11 @@ nothing; `poll_io` hands it back like any other result. The other sockets, the t
 and, on unix, the pipes to a child go through the first two. `readable`, `writable` and
 `Registration::ready` spend nothing, nor do the waits for a child's exit that use them, nor do the
 pipes on Windows, which are an `Unblock`. A yield puts the task at the back of the ready queue,
-behind the tasks queued before it, but the reactor is waited on only at the end of a batch
-(`Core::round`), and `Scheduler::run_batch` takes a task its own polls woke again within the same
-batch: a task alone in the queue runs up to `BATCH` times `BUDGET` operations before the reactor has
-its turn.
+behind the tasks queued before it. The reactor has its turn before the task goes on as well. It is
+waited on only at the end of a batch (`Core::round`), and `Scheduler::run_batch` takes a task its
+own polls woke again within the same batch. So `poll_proceed` notes in the `YIELDED` thread-local
+that a task yielded, and the batch then ends with the tasks in hand (`coop::take_yielded`). The
+future passed to `block_on` raises it as well, so each batch lowers it before its first poll.
 
 The budget is per thread, not per task: a poll runs on one thread from its start to its end, so an
 operation finds it without being handed it, and a thread inside no poll by a runtime of this crate
@@ -643,11 +644,10 @@ the documentation of `Registration::poll_io` and of the `fs` module, in the READ
 sections and here, so a change to `BUDGET` is a change in each.
 
 `coop.rs` is also built for `fs` without the runtime (`any(feature = "runtime", feature = "fs")`).
-That does not break "must not reach into the runtime": the module is a thread-local and four
-functions (`budgeted`, `unconstrained`, `poll_proceed` and `spend`), and names no type of the
-runtime, its scheduler or its reactor. `poll_proceed` and `spend`, the two that `fs` calls, are
-built for either feature; `budgeted`, `unconstrained`, `Restore` and `BUDGET`, which set a budget or
-lift it, for `runtime` alone. With no runtime nothing sets `LEFT`, so it is `None` on every thread,
+That does not break "must not reach into the runtime": the module keeps its state in thread-locals,
+and names no type of the runtime, its scheduler or its reactor. `poll_proceed` and `spend`, which
+`fs` calls, are built for either feature. The rest, such as what sets a budget or lifts it, is built
+for `runtime` alone. With no runtime nothing sets `LEFT`, so it is `None` on every thread,
 `poll_proceed` always proceeds and `spend` does nothing: every `fs` operation runs, whatever
 executor polls it.
 

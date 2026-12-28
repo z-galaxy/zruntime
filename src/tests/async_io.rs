@@ -57,7 +57,7 @@ use futures::{
 };
 use ntest::timeout;
 
-use super::{assert_handle_on, duplicate, or, yield_now};
+use super::{assert_handle_on, core::next_look_at_timers, duplicate, or, yield_now};
 use crate::{
     AsyncIo, Local, LocalRuntime, Mode, Readiness, Runtime, Shared, SharedRuntime, coop,
     unconstrained,
@@ -891,6 +891,36 @@ in_both_modes! {
         });
 
         assert_eq!(seen.load(Ordering::SeqCst), BUDGET);
+        assert_eq!(reads.load(Ordering::SeqCst), READS);
+    }
+}
+
+in_both_modes! {
+    /// The runtime looks at its timers and I/O each time that the budget makes a task yield, though
+    /// no other task is ready, rather than once that task has been through a whole batch of polls.
+    fn a_task_that_yields_for_its_budget_lets_the_runtime_look_at_its_timers<M>() {
+        let runtime = Runtime::<M>::new().unwrap();
+        let (near, _far) = tcp_pair_holding(READS);
+        let near = AsyncIo::new(&runtime, near).unwrap();
+        let reads = Arc::new(AtomicUsize::new(0));
+        let reader = {
+            let reads = reads.clone();
+            runtime.spawn("a reader", async move {
+                for _ in 0..READS {
+                    near.read_with(|mut stream| stream.read(&mut [0])).await.unwrap();
+                    reads.fetch_add(1, Ordering::SeqCst);
+                }
+            })
+        };
+
+        let seen = runtime.block_on(async {
+            next_look_at_timers(&runtime).await;
+
+            reads.load(Ordering::SeqCst)
+        });
+
+        assert_eq!(seen, BUDGET);
+        runtime.block_on(reader).unwrap();
         assert_eq!(reads.load(Ordering::SeqCst), READS);
     }
 }

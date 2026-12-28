@@ -103,7 +103,13 @@ where
     /// queue: the thread driving the runtime looks at it between batches, not during one, and
     /// whether a runtime has work left counts the tasks that are alive as well as the ids that
     /// are queued.
+    ///
+    /// Once a task yielded, no more ids are taken, so that the reactor has its turn before that
+    /// task has its next one.
     pub(crate) fn run_batch(&self, ids: &mut [u64]) {
+        // The future passed to `block_on` may have yielded before this batch. Only the tasks of the
+        // batch can end it early.
+        let _ = coop::take_yielded();
         let mut budget = ids.len();
         // Taken again once those in hand are polled, so that a task those polls woke runs in this
         // batch, as it would where ids were taken one at a time, rather than after a wait.
@@ -120,6 +126,9 @@ where
             while let Some((&id, rest)) = left.ids.split_first() {
                 left.ids = rest;
                 self.run(id);
+            }
+            if coop::take_yielded() {
+                break;
             }
         }
     }

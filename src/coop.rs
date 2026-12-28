@@ -13,6 +13,11 @@
 //! ready queue, behind the tasks that were there already. The poll that follows starts with a full
 //! budget again.
 //!
+//! The scheduler polls the ready tasks a batch at a time, and the reactor has its turn between two
+//! batches. A batch takes in the tasks that its own polls wake, but not once a task has yielded: it
+//! ends with the tasks that it has in hand then (see [`take_yielded`]). So the reactor has its turn
+//! before the task that yielded goes on, also where no other task is ready.
+//!
 //! The budget is kept per thread, not per task: a poll runs on one thread from its start to its
 //! end, and the operations it completes find the budget without being handed it. A thread that is
 //! not inside a poll of a runtime of this crate has none. Whatever polls a future there, another
@@ -148,6 +153,7 @@ pub(crate) fn poll_proceed(cx: &mut Context<'_>) -> Poll<()> {
     if LEFT.get() != Some(0) {
         return Poll::Ready(());
     }
+    YIELDED.set(true);
     // Woken rather than left to wait for something: nothing else will wake the task, which is
     // ready to go on as soon as the others have had their turn.
     cx.waker().wake_by_ref();
@@ -166,6 +172,12 @@ pub(crate) fn spend() {
     // Saturating rather than checked: a budget that is spent stays spent, however an operation came
     // to complete without having asked [`poll_proceed`] first.
     LEFT.set(Some(left.saturating_sub(1)));
+}
+
+/// Whether a task yielded on this thread since the last time this was asked.
+#[cfg(feature = "runtime")]
+pub(crate) fn take_yielded() -> bool {
+    YIELDED.take()
 }
 
 /// How many I/O operations one poll may complete before the next one yields.
@@ -248,4 +260,8 @@ thread_local! {
     /// so that it can always be reached: a thread whose locals are being destroyed can run a
     /// `block_on` from the destructor of one of them, and that is budgeted like any other.
     static LEFT: Cell<Option<u8>> = const { Cell::new(None) };
+
+    /// Whether a task yielded on this thread, or the future passed to `block_on` did, since the
+    /// scheduler last asked. It has no destructor, as [`LEFT`] has none.
+    static YIELDED: Cell<bool> = const { Cell::new(false) };
 }

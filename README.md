@@ -161,9 +161,9 @@ task, and the reactor, for as long as the loop lasts. So a runtime gives every p
 I/O operations, and each operation that completes spends one. Once the budget is gone, the next
 operation, and every one after it in that poll, wakes its own task and returns `Pending` instead of
 running. That puts the task at the back of the queue: the tasks that were woken before it have
-their turn then, and the reactor has its own once the batch of polls the task is in is over. The
-task's next poll starts with a full budget. The future passed to [`Runtime::block_on`] or to the
-free [`block_on`] has the same budget, because the tasks run only between its polls.
+their turn then, and so has the reactor. The task's next poll starts with a full budget. The future
+passed to [`Runtime::block_on`] or to the free [`block_on`] has the same budget, because the tasks
+run only between its polls.
 
 The sockets of the [`net`] module, [`AsyncIo`], [`Registration::poll_io`], the operations of the
 [`fs`] module and, on unix, the pipes to a child process spend the budget. Only an operation that

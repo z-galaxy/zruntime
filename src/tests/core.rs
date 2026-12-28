@@ -12,6 +12,7 @@ use std::{
     cell::{Cell, RefCell},
     future::{Future, Pending, pending, poll_fn},
     io::{self, Read, Write},
+    mem,
     panic::{AssertUnwindSafe, catch_unwind},
     pin::{Pin, pin},
     rc::Rc,
@@ -2381,6 +2382,28 @@ where
     announced.recv().unwrap();
 
     (task, release, driver)
+}
+
+/// Waits until `runtime` looks at its timers.
+///
+/// The timer that this waits for is due only from its first poll on. If it was due earlier, that
+/// poll would complete, and the runtime would not have to look at all.
+pub(super) async fn next_look_at_timers<M>(runtime: &Runtime<M>)
+where
+    M: Mode,
+{
+    let mut sleep = runtime.sleep(Duration::from_secs(60));
+    let mut is_due = false;
+
+    poll_fn(|cx| {
+        let polled = Pin::new(&mut sleep).poll(cx);
+        if !mem::replace(&mut is_due, true) {
+            sleep.reset_after(Duration::ZERO);
+        }
+
+        polled
+    })
+    .await
 }
 
 /// A counter and the waker that counts into it.
