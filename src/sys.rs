@@ -13,8 +13,17 @@ use std::{
 pub(crate) fn set_nonblocking(fd: BorrowedFd<'_>, nonblocking: bool) -> io::Result<()> {
     let mut value = libc::c_int::from(nonblocking);
     // SAFETY: `FIONBIO` reads the `int` that its argument points to, which lives across the call,
-    // and `fd` is open across it.
-    cvt(unsafe { libc::ioctl(fd.as_raw_fd(), libc::FIONBIO, &raw mut value) })?;
+    // and `fd` is open across it. On Haiku, `ioctl` always reads one more argument, the size of
+    // that `int`, so the call passes it there.
+    cvt(unsafe {
+        libc::ioctl(
+            fd.as_raw_fd(),
+            libc::FIONBIO,
+            (&raw mut value).cast::<libc::c_void>(),
+            #[cfg(target_os = "haiku")]
+            size_of::<libc::c_int>(),
+        )
+    })?;
 
     Ok(())
 }

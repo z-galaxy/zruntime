@@ -45,7 +45,7 @@ impl Pipe {
 
 /// The two ends of a new pipe, both non-blocking and close-on-exec, as [`Pipe`] wants them, and as
 /// the pipe that the signals of the `signal` module come through wants them too.
-#[cfg(not(target_vendor = "apple"))]
+#[cfg(not(any(target_vendor = "apple", target_os = "haiku")))]
 pub(crate) fn pipe() -> io::Result<(PipeReader, PipeWriter)> {
     use std::os::fd::{FromRawFd, OwnedFd};
 
@@ -62,9 +62,9 @@ pub(crate) fn pipe() -> io::Result<(PipeReader, PipeWriter)> {
 /// The two ends of a new pipe, both non-blocking and close-on-exec, as [`Pipe`] wants them, and as
 /// the pipe that the signals of the `signal` module come through wants them too.
 ///
-/// Darwin has no `pipe2`, so the ends are switched to non-blocking mode once the pipe exists. std
-/// makes them close-on-exec.
-#[cfg(target_vendor = "apple")]
+/// Darwin has no `pipe2`, and the libc crate declares none for Haiku, so the ends are switched to
+/// non-blocking mode once the pipe exists. std makes them close-on-exec.
+#[cfg(any(target_vendor = "apple", target_os = "haiku"))]
 pub(crate) fn pipe() -> io::Result<(PipeReader, PipeWriter)> {
     let (read, write) = io::pipe()?;
     crate::sys::set_nonblocking(read.as_fd(), true)?;
