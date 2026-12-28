@@ -302,7 +302,7 @@ src/
 ├── log.rs        # [runtime feature] Logging through `tracing`, or nothing without it
 ├── mode.rs       # [runtime feature] The sealed `Mode` trait: what Local/Shared build state from
 ├── net/          # [tcp, udp, unix features] Async sockets, each built on `AsyncIo<T, M>`:
-│                 # connect.rs, the non-blocking connect; tcp.rs; udp.rs; unix.rs, the
+│                 # connect.rs, the non-blocking connect; tcp/mod.rs; udp.rs; unix.rs, the
 │                 # `net::unix` module (unix only); vectored.rs, the streams' vectored I/O
 ├── process/      # [process feature, not on WASI] Async child processes: mod.rs, Command and
 │                 # Child, and the pool that the waits for children run on; stdio.rs, the pipes;
