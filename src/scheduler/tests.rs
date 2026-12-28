@@ -2,6 +2,7 @@
 use std::thread;
 use std::{
     cell::{Cell, RefCell},
+    future::Ready,
     rc::Rc,
     sync::atomic::{AtomicBool, Ordering},
     time::Duration,
@@ -178,6 +179,16 @@ fn cancelling_notifies_the_driver() {
     drop(handle);
 
     assert!(runtime.core.remote.wake_pending());
+}
+
+#[test]
+fn a_task_has_room_for_its_future_once() {
+    type Large = Ready<[u8; 1024]>;
+    // The pointer to what the task and its handle share, and whether the future is still there.
+    let overhead = 2 * size_of::<usize>();
+
+    assert!(size_of::<Wrapper<Local, Large>>() <= size_of::<Large>() + overhead);
+    assert!(size_of::<Wrapper<Shared, Large>>() <= size_of::<Large>() + overhead);
 }
 
 #[test]
