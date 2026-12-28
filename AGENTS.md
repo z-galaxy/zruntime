@@ -92,6 +92,9 @@ Windows and WASI it builds nothing. Its streams connect through zocket's `connec
 which says whether it left the connection under way, and only such a connection is asked after: one
 that was made, and that its peer has closed since, has no peer, as one under way has none yet.
 
+The `tcp` and `udp` features imply `unblock` too, for `net::resolve`, which either of them gives: it
+looks up the addresses of a host name on a thread of `unblock`'s pool.
+
 A non-default `process` feature, which implies `runtime` and `unblock` and adds `windows-sys`'s
 `Win32_Foundation` and `Win32_System_Threading` features on Windows, gives `zruntime::process`:
 async child processes in the shape of `std::process` and of smol's `smol::process` (the
@@ -141,7 +144,9 @@ impls there as on unix. `std::thread::park` returns at once on WASI, so nothing 
 wait in a park for another thread. The `tcp` and `udp` sockets work on preview 2; preview 1 cannot
 create a socket, so zocket builds nothing there, and the constructors that create one fail with
 `Unsupported` (a TCP socket's `from_std` takes one the host handed in). Preview 1 has no UDP at all:
-std fails every operation of its UDP socket there, so `UdpSocket::from_std` fails too. The `unix`,
+std fails every operation of its UDP socket there, so `UdpSocket::from_std` fails too.
+`net::resolve` looks a name up on the thread that polls it there. Preview 2 needs the host to grant
+that (`wasmtime run -S allow-ip-name-lookup`), and preview 1 fails with `Unsupported`. The `unix`,
 `process` and `signal` features build nothing on WASI. `ci/wasi` is a crate of its own that runs the
 runtime, the shared runtimes, the `fs` module and the sockets on both previews under wasmtime, with
 a host directory lent to it as `/data` for the files of the `fs` module.
@@ -222,12 +227,12 @@ cargo clippy --no-default-features --features tcp --target wasm32-wasip1 -- -D w
 
 # Run the runtime, the shared runtimes, the filesystem module and the sockets on WASI under
 # wasmtime, as CI does: the filesystem module works in a host directory that `--dir` lends as
-# `/data`, and the sockets need preview 2 and the network
+# `/data`, and the sockets need preview 2, the network and the lookup of host names
 cargo build --target wasm32-wasip1 --manifest-path ci/wasi/Cargo.toml
 cargo build --target wasm32-wasip2 --manifest-path ci/wasi/Cargo.toml
 data=$(mktemp -d)
 wasmtime run --dir "$data"::/data ci/wasi/target/wasm32-wasip1/debug/zruntime-wasi-check.wasm
-wasmtime run -S inherit-network --dir "$data"::/data \
+wasmtime run -S inherit-network,allow-ip-name-lookup --dir "$data"::/data \
     ci/wasi/target/wasm32-wasip2/debug/zruntime-wasi-check.wasm
 
 # Check cross-platform compatibility
@@ -302,9 +307,10 @@ src/
 ├── log.rs        # [runtime feature] Logging through `tracing`, or nothing without it
 ├── mode.rs       # [runtime feature] The sealed `Mode` trait: what Local/Shared build state from
 ├── net/          # [tcp, udp, unix features] Async sockets, each built on `AsyncIo<T, M>`:
-│                 # connect.rs, the non-blocking connect; tcp/, the TCP sockets (mod.rs) and the
-│                 # halves of a stream (split.rs); udp.rs; unix.rs, the `net::unix` module (unix
-│                 # only); vectored.rs, the streams' vectored I/O
+│                 # connect.rs, the non-blocking connect; resolve.rs, the lookup of host names;
+│                 # tcp/, the TCP sockets (mod.rs) and the halves of a stream (split.rs); udp.rs;
+│                 # unix.rs, the `net::unix` module (unix only); vectored.rs, the streams' vectored
+│                 # I/O
 ├── process/      # [process feature, not on WASI] Async child processes: mod.rs, Command and
 │                 # Child, and the pool that the waits for children run on; stdio.rs, the pipes;
 │                 # exit/, the wait for a child's exit: kqueue.rs (Apple, the BSDs), pool.rs
@@ -731,11 +737,12 @@ which such a panic then drops, giving back what it took over.
   the runtime; nor may `unblock` or `fs`, which need neither (`fs` spends the budget kept by `coop`,
   which is built without the runtime when only `fs` is on: see "Cooperative budget"). `unblock`
   builds nothing on WASI, and `fs` builds there. `tcp`, `udp` and `unix` imply `runtime`, and `unix`
-  builds nothing on Windows or WASI. `process` implies `runtime` and `unblock`, and builds nothing
-  on WASI. `signal` implies `runtime`, and builds nothing on WASI. CI builds and tests everything
-  with every feature on, tests `runtime` alone (for what `spawn` does without `helper`), and checks
-  `runtime`, `event`, `broadcast`, `mpmc`, `lock`, `unblock`, `fs`, `tcp`, `udp`, `unix`, `process`
-  and `signal` each alone, on the host and on both WASI targets.
+  builds nothing on Windows or WASI. `tcp` and `udp` imply `unblock` too. `process` implies
+  `runtime` and `unblock`, and builds nothing on WASI. `signal` implies `runtime`, and builds
+  nothing on WASI. CI builds and tests everything with every feature on, tests `runtime` alone (for
+  what `spawn` does without `helper`), and checks `runtime`, `event`, `broadcast`, `mpmc`, `lock`,
+  `unblock`, `fs`, `tcp`, `udp`, `unix`, `process` and `signal` each alone, on the host and on both
+  WASI targets.
 - **Testing**: The test suite needs no external services (no D-Bus, no network beyond loopback).
   Tests, doc examples and benchmarks take `block_on`, the combinators and the I/O extension traits
   from the `futures` dev-dependency (no default features; `std` and `executor`), the crate the

@@ -28,8 +28,8 @@ An [`Event`] is for the tasks of one thread, and needs no lock and no atomic ope
   blocking I/O handle async that way.
 * `fs`: the `fs` module, async filesystem access that runs each operation on the thread that
   polls it.
-* `tcp`: `TcpListener` and `TcpStream` in the `net` module. Implies `runtime`.
-* `udp`: `UdpSocket` in the `net` module. Implies `runtime`.
+* `tcp`: `TcpListener` and `TcpStream` in the `net` module. Implies `runtime` and `unblock`.
+* `udp`: `UdpSocket` in the `net` module. Implies `runtime` and `unblock`.
 * `unix`: the `net::unix` module, on unix only. Implies `runtime`.
 * `process`: the `process` module, async child processes. Implies `runtime` and `unblock`.
 

@@ -1,5 +1,5 @@
-//! Tests of the sockets of [`crate::net`], one module per family of them, and what the families'
-//! tests have in common.
+//! Tests of the sockets of [`crate::net`], one module per family of them, one of the lookup of host
+//! names, and what the families' tests have in common.
 //!
 //! Most of the tests run in both flavours of runtime, through [`in_both_modes`], since a socket
 //! means the same on either; the ones that only mean something in one — a stream that moves to
@@ -35,6 +35,8 @@ use futures::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::{Mode, Runtime};
 
+#[cfg(any(feature = "tcp", feature = "udp"))]
+mod resolve;
 #[cfg(feature = "tcp")]
 mod tcp;
 #[cfg(feature = "udp")]

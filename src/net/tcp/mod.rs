@@ -89,8 +89,8 @@ where
     /// Creates a listener bound to `addr`, on `runtime`.
     ///
     /// `addr` is a socket address: a [`SocketAddr`], or anything that converts into one, such as a
-    /// pair of an [`Ipv4Addr`](std::net::Ipv4Addr) and a port. It is never a host name; the
-    /// [module documentation](super) explains what to do instead. Binding to port `0` lets the
+    /// pair of an [`Ipv4Addr`](std::net::Ipv4Addr) and a port. It is never a host name:
+    /// [`resolve()`](super::resolve()) looks up the addresses of one. Binding to port `0` lets the
     /// system pick a free port, which [`local_addr`](TcpListener::local_addr) returns.
     ///
     /// The listener is bound and listening when this returns.
@@ -391,8 +391,8 @@ where
     /// Creates a stream connected to `addr`, on `runtime`.
     ///
     /// `addr` is a socket address: a [`SocketAddr`], or anything that converts into one, such as a
-    /// pair of an [`Ipv4Addr`](std::net::Ipv4Addr) and a port. It is never a host name; the
-    /// [module documentation](super) explains what to do instead.
+    /// pair of an [`Ipv4Addr`](std::net::Ipv4Addr) and a port. It is never a host name:
+    /// [`resolve()`](super::resolve()) looks up the addresses of one.
     ///
     /// The connection does not block the thread. The future waits until the runtime reports that
     /// the connection is made or has failed.

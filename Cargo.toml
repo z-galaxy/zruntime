@@ -53,11 +53,12 @@ unblock = ["dep:futures-io", "dep:futures-core"]
 # the directories that the host lends the program.
 fs = ["dep:futures-io", "dep:futures-core"]
 # The `net` module's TCP sockets: `TcpListener` and `TcpStream`. On `wasm32-wasip1`, which cannot
-# create a socket, they can only be made from a std socket that the host handed in.
-tcp = ["runtime", "dep:zocket"]
+# create a socket, they can only be made from a std socket that the host handed in. It needs
+# `unblock` for the lookup of host names, which blocks.
+tcp = ["runtime", "unblock", "dep:zocket"]
 # The `net` module's UDP socket: `UdpSocket`. It builds on `wasm32-wasip1`, but does not work
-# there: that target has no UDP.
-udp = ["runtime"]
+# there: that target has no UDP. It needs `unblock` as `tcp` does.
+udp = ["runtime", "unblock"]
 # The `net::unix` module's unix-domain sockets, `UnixListener`, `UnixStream` and `UnixDatagram`;
 # unix only: it builds nothing on Windows or WASI.
 unix = ["runtime", "dep:zocket"]
