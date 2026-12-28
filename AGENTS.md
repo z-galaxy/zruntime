@@ -293,6 +293,7 @@ src/
 │                 # each message to one receiver, and what sync::mpmc shares with it, likewise
 ├── fs/           # [fs feature] Async filesystem access, each operation run within the poll of
 │                 # its future, with no use of the runtime
+├── id_map.rs     # [runtime feature] IdMap: a map keyed by ids from a counter, hashed as themselves
 ├── lock/         # [lock feature] Mutex, RwLock, Semaphore, Barrier and OnceCell for the tasks of
 │                 # one thread, built on Event, with no use of the runtime, and what sync::lock
 │                 # shares with them: the states of the RwLock and the Barrier (state.rs in the
@@ -315,7 +316,8 @@ src/
 │                 # with no use of the runtime: event.rs, and, each with the feature that builds
 │                 # the module of its name above, broadcast.rs, mpmc.rs and lock/
 ├── runtime.rs    # [runtime feature] Core<M>: scheduler + reactor + driving state of a Runtime<M>
-├── scheduler.rs  # [runtime feature] Holds spawned tasks and hands them out to be polled
+├── scheduler/    # [runtime feature] Holds spawned tasks and hands them out to be polled (mod.rs),
+│                 # and the tests of that (tests.rs)
 ├── reactor.rs    # [runtime feature] Watches registered I/O sources and keeps timers, and spins
 │                 # before a wait where the runtime busy-polls (BusyPoll)
 ├── coop.rs       # [runtime, fs features] The budget of I/O operations one poll may complete
@@ -359,7 +361,7 @@ its state. `Local` builds it from `Rc`/`RefCell`/`Cell`, stays on its thread, an
 `'static` future; `Shared` builds it from `Arc`/`Mutex`, is `Send + Sync` by auto traits alone (the
 runtime has no `unsafe impl`: the library's only ones are the `Send` and `Sync` impls of
 `sync::lock`), and runs `Send` futures. The sealed trait in `mode.rs` is the single place that names
-which: everything else in `scheduler.rs`, `reactor.rs` and `runtime.rs` is written once, generic
+which: everything else in `scheduler/`, `reactor.rs` and `runtime.rs` is written once, generic
 over `M`.
 
 **Two flavours of the event, the channels and the locks**: `Event`, `broadcast`, `mpmc` and `lock`
@@ -584,10 +586,10 @@ polls again at once, inside the same poll of the task, is turned away again, and
 it has to run its future inside `unconstrained`, public and re-exported at the crate root (tokio has
 the same as `tokio::task::unconstrained`): each poll it makes of its future sets `LEFT` to `None`
 and puts the old value back through `Restore`, so that the operations of that future neither wait on
-the budget nor spend it, and the poll around it goes on with what it had left. It is an `async fn`,
-where tokio's returns a type of its own, `Unconstrained`: such a type would have to pin the future
-it runs structurally, which takes `unsafe` code, a dependency such as `pin-project-lite`, or a box
-on every call. No rule in `poll_proceed` can let such an executor through by itself, because a waker
+the budget nor spend it, and the poll around it goes on with what it had left. It returns a private
+type, `Unconstrained`, that pins the future in a field, with an `unsafe` block, and drops it as it
+completes. An `async fn` would have room for it twice: in its argument, and in the local that pins
+it. No rule in `poll_proceed` can let such an executor through by itself, because a waker
 does not identify a future. `select_all` polls many leaf futures with one waker, the task's, within
 one poll; a blocking executor polls one leaf again and again with one waker, its own, within one
 poll; and `poll_proceed` sees the same in both: operations that ask inside one poll, one after
@@ -745,7 +747,7 @@ which such a panic then drops, giving back what it took over.
 - `src/reactor.rs`: I/O readiness and timers, and the busy polling before a wait (`BusyPoll`)
 - `src/async_io.rs`: `AsyncIo<T, M>`, the async handle of any source the reactor can watch, built on
   a `Registration` and the `Ptr<T>` of the source it shares with the reactor
-- `src/scheduler.rs`: Task storage and polling
+- `src/scheduler/mod.rs`: Task storage and polling
 - `src/coop.rs`: [runtime, fs features] The budget of I/O operations one poll may complete before
   the next yields, which the scheduler and the `block_on`s set, `poll_io`, `AsyncIo` and the `fs`
   module spend, and `unconstrained` lifts

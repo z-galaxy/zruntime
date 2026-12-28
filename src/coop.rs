@@ -39,12 +39,12 @@
 //! was handed to. Anything that let the executor's operations through after a while would let the
 //! combinator's through too, and with them as many operations as the task has futures.
 
+#[cfg(feature = "runtime")]
+use std::pin::Pin;
 use std::{
     cell::Cell,
     task::{Context, Poll},
 };
-#[cfg(feature = "runtime")]
-use std::{future::poll_fn, pin::pin};
 
 /// Runs `future` free of the budget of I/O operations that a runtime gives each poll of a task.
 ///
@@ -115,20 +115,13 @@ use std::{future::poll_fn, pin::pin};
 /// # fn main() {}
 /// ```
 #[cfg(feature = "runtime")]
-pub async fn unconstrained<F>(future: F) -> F::Output
+pub fn unconstrained<F>(future: F) -> impl Future<Output = F::Output>
 where
     F: Future,
 {
-    let mut future = pin!(future);
-
-    poll_fn(|cx| {
-        // Lifted for this poll of `future` alone, and put back as it returns or unwinds, so that
-        // the poll this is awaited in goes on with what it had left.
-        let _restore = Restore(LEFT.replace(None));
-
-        future.as_mut().poll(cx)
-    })
-    .await
+    Unconstrained {
+        future: Some(future),
+    }
 }
 
 /// Runs `poll`, which polls a future on behalf of a runtime, with a full budget, and puts back the
@@ -185,6 +178,51 @@ pub(crate) fn spend() {
 /// there too.
 #[cfg(feature = "runtime")]
 pub(crate) const BUDGET: u8 = 128;
+
+/// The future of [`unconstrained`].
+///
+/// This is a type of its own so that it has room for `future` once. An `async fn` would have room
+/// for it twice: in its argument, and in the local that it pins the argument in.
+#[cfg(feature = "runtime")]
+struct Unconstrained<F> {
+    /// `None` once the future has completed.
+    future: Option<F>,
+}
+
+#[cfg(feature = "runtime")]
+impl<F> Future for Unconstrained<F>
+where
+    F: Future,
+{
+    type Output = F::Output;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<F::Output> {
+        // SAFETY: `future` is pinned structurally, and nothing moves it out of a pinned
+        // `Unconstrained`. `Unconstrained` has no `Drop` impl, which could move it in `drop`. It
+        // has no `Unpin` impl of its own, so it is `Unpin` only where `F` is. It is not
+        // `#[repr(packed)]`, so the field is never moved to be aligned. No other code reaches the
+        // field.
+        let mut future = unsafe { self.map_unchecked_mut(|this| &mut this.future) };
+        let Some(unfinished) = future.as_mut().as_pin_mut() else {
+            panic!("`unconstrained` polled after it completed");
+        };
+        let polled = {
+            // Lifted for this poll of `future` alone, and put back as it returns or unwinds, so
+            // that the poll this is awaited in goes on with what it had left.
+            let _restore = Restore(LEFT.replace(None));
+
+            unfinished.poll(cx)
+        };
+        if polled.is_ready() {
+            // Dropped here, as an `async fn` drops what it awaited, rather than with this future.
+            // The caller may keep this one, and wait for something that `future` holds, such as
+            // the guard of a lock.
+            future.set(None);
+        }
+
+        polled
+    }
+}
 
 /// Puts back the budget a thread had before a poll, when it is dropped: at the end of the poll, or
 /// as a panic unwinds out of it.

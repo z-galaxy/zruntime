@@ -28,6 +28,8 @@ mod driver;
 mod event;
 #[cfg(feature = "fs")]
 pub mod fs;
+#[cfg(feature = "runtime")]
+mod id_map;
 #[cfg(feature = "lock")]
 pub mod lock;
 #[cfg(feature = "runtime")]

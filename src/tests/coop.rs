@@ -8,10 +8,11 @@
 //! and in the `net::unix` module for a `send_to`, which counts for itself.
 
 use std::{
-    future::poll_fn,
+    future::{Ready, poll_fn, ready},
     panic::{AssertUnwindSafe, catch_unwind},
     pin::pin,
-    task::{Context, Poll},
+    rc::Rc,
+    task::{Context, Poll, Waker},
 };
 
 use ntest::timeout;
@@ -245,6 +246,30 @@ fn unconstrained_changes_nothing_outside_a_poll() {
 
     assert_eq!(proceeded(&mut cx, 3 * BUDGET), 3 * BUDGET);
     assert_eq!(woken.count(), 0);
+}
+
+/// `unconstrained` drops the future it runs as that completes, rather than as the caller drops what
+/// `unconstrained` returned. The caller may keep that, and wait for something that the future held.
+#[test]
+fn unconstrained_drops_its_future_as_it_completes() {
+    let held = Rc::new(());
+    let mut future = pin!(unconstrained({
+        let held = held.clone();
+        poll_fn(move |_| Poll::Ready(Rc::strong_count(&held)))
+    }));
+    let mut cx = Context::from_waker(Waker::noop());
+
+    assert_eq!(future.as_mut().poll(&mut cx), Poll::Ready(2));
+    assert_eq!(Rc::strong_count(&held), 1);
+}
+
+/// The future that `unconstrained` returns has room for the one it runs once, and for whether that
+/// has completed.
+#[test]
+fn unconstrained_has_room_for_its_future_once() {
+    let size = size_of::<Option<Ready<[u8; 1024]>>>();
+
+    assert_eq!(size_of_val(&unconstrained(ready([0u8; 1024]))), size);
 }
 
 /// How many operations proceed, up to `most`, before one yields. Each that proceeds completes.
