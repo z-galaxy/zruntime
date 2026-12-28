@@ -13,13 +13,13 @@
 //! that the stream a listener accepts, the streams of a pair, and the sockets made from std's,
 //! never block the thread, and those of a stream handed back to std, which is the same connection,
 //! in the same mode, and watched by nobody. Closing and shutting down follow, with a write to a
-//! peer that has gone, then vectored writes, the ways of sharing a stream and what a call that has
-//! to wait does: a write waits for room and a read for bytes, without spinning, and giving up an
-//! `accept` loses no connection. After the tests of `incoming` come those of the datagram sockets,
-//! a `send_to` that finds the receiver's queue full and one that finds the budget of its poll spent
-//! among them, of a shared runtime's sockets crossing threads, serving tasks and having several of
-//! them wait at once, and last, of the runtime that the sockets hand out, and of their `Debug`,
-//! descriptors and auto traits.
+//! peer that has gone, then vectored writes and reads, the ways of sharing a stream and what a call
+//! that has to wait does: a write waits for room and a read for bytes, without spinning, and giving
+//! up an `accept` loses no connection. After the tests of `incoming` come those of the datagram
+//! sockets, a `send_to` that finds the receiver's queue full and one that finds the budget of its
+//! poll spent among them, of a shared runtime's sockets crossing threads, serving tasks and having
+//! several of them wait at once, and last, of the runtime that the sockets hand out, and of their
+//! `Debug`, descriptors and auto traits.
 
 #[cfg(target_os = "android")]
 use std::os::android::net::SocketAddrExt;
@@ -53,7 +53,10 @@ use ntest::timeout;
 use super::leave_room_for_one;
 #[cfg(target_vendor = "apple")]
 use super::unset_nosigpipe;
-use super::{DELAY, after, counting_polls, in_both_modes, pattern, write_a_byte_per_buffer};
+use super::{
+    DELAY, a_vectored_read_takes_hello, after, counting_polls, in_both_modes, pattern,
+    write_a_byte_per_buffer,
+};
 #[cfg(target_vendor = "apple")]
 use crate::net::nosigpipe;
 use crate::{
@@ -776,6 +779,25 @@ in_both_modes! {
             let mut received = [0; 5];
             server.read_exact(&mut received).await.unwrap();
             assert_eq!(&received, b"hello");
+        });
+    }
+}
+
+in_both_modes! {
+    /// A vectored read passes over empty buffers at the start and fills the others in order,
+    /// through the stream, a reference to it and its read half.
+    fn a_vectored_read_fills_every_buffer<M>() {
+        let runtime = Runtime::<M>::new().unwrap();
+        let directory = Directory::new("vectored-read");
+
+        runtime.block_on(async {
+            let (mut client, mut server) = connected(&runtime, &directory).await;
+            client.write_all(b"hellohellohello").await.unwrap();
+
+            a_vectored_read_takes_hello(&mut server).await;
+            a_vectored_read_takes_hello(&server).await;
+            let (read, _write) = server.into_split();
+            a_vectored_read_takes_hello(read).await;
         });
     }
 }

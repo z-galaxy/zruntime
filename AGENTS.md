@@ -303,7 +303,7 @@ src/
 ├── mode.rs       # [runtime feature] The sealed `Mode` trait: what Local/Shared build state from
 ├── net/          # [tcp, udp, unix features] Async sockets, each built on `AsyncIo<T, M>`:
 │                 # connect.rs, the non-blocking connect; tcp.rs; udp.rs; unix.rs, the
-│                 # `net::unix` module (unix only); vectored.rs, the streams' vectored writes
+│                 # `net::unix` module (unix only); vectored.rs, the streams' vectored I/O
 ├── process/      # [process feature, not on WASI] Async child processes: mod.rs, Command and
 │                 # Child, and the pool that the waits for children run on; stdio.rs, the pipes;
 │                 # exit/, the wait for a child's exit: kqueue.rs (Apple, the BSDs), pool.rs

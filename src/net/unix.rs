@@ -24,7 +24,7 @@
 use std::{
     fmt,
     future::poll_fn,
-    io::{self, IoSlice, Read},
+    io::{self, IoSlice, IoSliceMut, Read},
     net::Shutdown,
     os::{
         fd::{AsFd, AsRawFd, BorrowedFd, RawFd},
@@ -649,6 +649,14 @@ where
     ) -> Poll<io::Result<usize>> {
         Pin::new(&mut &*self).poll_read(cx, buf)
     }
+
+    fn poll_read_vectored(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &mut [IoSliceMut<'_>],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut &*self).poll_read_vectored(cx, bufs)
+    }
 }
 
 impl<M> AsyncWrite for UnixStream<M>
@@ -690,6 +698,15 @@ where
         buf: &mut [u8],
     ) -> Poll<io::Result<usize>> {
         self.io.poll_read_with(cx, |mut stream| stream.read(buf))
+    }
+
+    fn poll_read_vectored(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &mut [IoSliceMut<'_>],
+    ) -> Poll<io::Result<usize>> {
+        self.io
+            .poll_read_with(cx, |stream| vectored::read(stream, bufs))
     }
 }
 
@@ -884,6 +901,14 @@ where
         buf: &mut [u8],
     ) -> Poll<io::Result<usize>> {
         Pin::new(&mut &self.stream).poll_read(cx, buf)
+    }
+
+    fn poll_read_vectored(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &mut [IoSliceMut<'_>],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut &self.stream).poll_read_vectored(cx, bufs)
     }
 }
 

@@ -6,11 +6,12 @@
 //! another thread, which only a shared one may do — are written for that flavour alone. The
 //! helpers here build the situations several families' tests need: a delay that puts a call to
 //! sleep before the thing it waits for happens, a count of how often a call is polled while it
-//! waits, bytes to send and a vectored write of a buffer for each of them, a loopback address to
-//! bind to, a port that refuses connections, and a listener that has room for one connection only.
+//! waits, bytes to send, a vectored write of a buffer for each of them and a vectored read into
+//! several, a loopback address to bind to, a port that refuses connections, and a listener that has
+//! room for one connection only.
 
 #[cfg(any(feature = "tcp", all(feature = "unix", unix)))]
-use std::io::IoSlice;
+use std::io::{IoSlice, IoSliceMut};
 #[cfg(any(feature = "tcp", feature = "udp"))]
 use std::net::{Ipv4Addr, SocketAddr};
 #[cfg(feature = "tcp")]
@@ -30,7 +31,7 @@ use std::{
 };
 
 #[cfg(any(feature = "tcp", all(feature = "unix", unix)))]
-use futures::{AsyncWrite, AsyncWriteExt};
+use futures::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 use crate::{Mode, Runtime};
 
@@ -136,6 +137,21 @@ where
         assert_ne!(written, 0);
         num_written += written;
     }
+}
+
+/// Asserts that one vectored read from `reader`, which has `hello` to read, takes all of it, into
+/// buffers that come after many empty ones.
+#[cfg(any(feature = "tcp", all(feature = "unix", unix)))]
+async fn a_vectored_read_takes_hello<R>(mut reader: R)
+where
+    R: AsyncRead + Unpin,
+{
+    let (mut first, mut second, mut third) = ([0; 2], [0; 0], [0; 3]);
+    let mut bufs: Vec<_> = (0..3000).map(|_| IoSliceMut::new(&mut [])).collect();
+    bufs.extend([&mut first[..], &mut second, &mut third].map(IoSliceMut::new));
+
+    assert_eq!(reader.read_vectored(&mut bufs).await.unwrap(), 5);
+    assert_eq!((&first, &third), (b"he", b"llo"));
 }
 
 /// A loopback TCP port that refuses every connection made to it.

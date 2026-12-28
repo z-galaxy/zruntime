@@ -1,4 +1,4 @@
-//! The vectored writes of the stream sockets, which must not raise `SIGPIPE`.
+//! The vectored reads and writes of the stream sockets, whose writes must not raise `SIGPIPE`.
 
 #[cfg(unix)]
 use std::{
@@ -6,8 +6,9 @@ use std::{
     os::fd::AsFd,
 };
 
-// A write raises no signal on Windows and WASI, so std's vectored write will do there. On WASI, it
-// writes only the first buffer that is not empty.
+// On WASI, std reads into and writes only the first buffer that is not empty.
+pub(super) use crate::vectored::read;
+// A write raises no signal on Windows and WASI, so std's vectored write will do there.
 #[cfg(not(unix))]
 pub(super) use crate::vectored::write;
 

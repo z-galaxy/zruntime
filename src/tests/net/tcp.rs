@@ -11,12 +11,12 @@
 //! in: that the stream a listener accepts, and the sockets made from std's, never block the
 //! thread, and those of a stream handed back to std, which is the same connection, in the same
 //! mode, and watched by nobody. Closing and shutting down follow, closing twice included, then
-//! vectored writes, the ways of sharing a stream, and what a call that has to wait does: a write
-//! waits for room and a read for bytes, without spinning, and giving up an `accept` loses no
-//! connection. After them come the tests of `incoming`, `peek` and the socket options, of a shared
-//! runtime's sockets crossing threads, serving tasks and having several of them wait at once, and
-//! last, of the runtime that the sockets hand out, and of their `Debug`, descriptors and auto
-//! traits.
+//! vectored writes and reads, the ways of sharing a stream, and what a call that has to wait does:
+//! a write waits for room and a read for bytes, without spinning, and giving up an `accept` loses
+//! no connection. After them come the tests of `incoming`, `peek` and the socket options, of a
+//! shared runtime's sockets crossing threads, serving tasks and having several of them wait at
+//! once, and last, of the runtime that the sockets hand out, and of their `Debug`, descriptors and
+//! auto traits.
 
 #[cfg(unix)]
 use std::os::fd::AsRawFd;
@@ -44,8 +44,8 @@ use ntest::timeout;
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use super::listener_with_room_for_one;
 use super::{
-    DELAY, RefusedPort, after, counting_polls, in_both_modes, loopback, pattern,
-    write_a_byte_per_buffer,
+    DELAY, RefusedPort, a_vectored_read_takes_hello, after, counting_polls, in_both_modes,
+    loopback, pattern, write_a_byte_per_buffer,
 };
 use crate::{
     Local, Mode, Runtime, Shared, SharedRuntime,
@@ -530,6 +530,24 @@ in_both_modes! {
             let mut received = [0; 5];
             server.read_exact(&mut received).await.unwrap();
             assert_eq!(&received, b"hello");
+        });
+    }
+}
+
+in_both_modes! {
+    /// A vectored read passes over empty buffers at the start and fills the others in order,
+    /// through the stream and a reference to it.
+    fn a_vectored_read_fills_every_buffer<M>() {
+        let runtime = Runtime::<M>::new().unwrap();
+
+        runtime.block_on(async {
+            let (mut client, mut server) = connected(&runtime).await;
+            client.write_all(b"hellohello").await.unwrap();
+            // The reads that follow must find all the bytes there.
+            while server.peek(&mut [0; 10]).await.unwrap() < 10 {}
+
+            a_vectored_read_takes_hello(&mut server).await;
+            a_vectored_read_takes_hello(&server).await;
         });
     }
 }

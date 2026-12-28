@@ -70,7 +70,7 @@
 //! On `wasm32-wasip2`, the sockets work as they do on unix. The runtime watches them with
 //! `poll(2)`, and a connect does not block the thread.
 //!
-//! A vectored write there sends only the first of its buffers that is not empty.
+//! A vectored read or write there uses only the first of its buffers that is not empty.
 //!
 //! `wasm32-wasip1` cannot create a socket: `TcpStream::connect` and `TcpListener::bind` fail there
 //! with [`Unsupported`](std::io::ErrorKind::Unsupported). What the TCP sockets can do there is run
