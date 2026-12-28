@@ -215,7 +215,7 @@ from `futures-io`, and split into a half that reads and a half that writes, whic
 Connecting never blocks the thread.
 
 The TCP and UDP sockets take socket addresses. `net::resolve` looks up the addresses of a host name
-without blocking the thread.
+without blocking the thread, and `TcpStream::connect_host` connects a stream to a host name.
 
 ## Other I/O sources
 

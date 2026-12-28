@@ -27,6 +27,7 @@
 //!
 //! TCP and UDP sockets take socket addresses. `resolve` looks up the addresses of a host name. A
 //! lookup blocks until the resolver of the system answers, so it runs on another thread.
+//! `TcpStream::connect_host` looks a host name up, then tries its addresses in turn.
 //!
 //! `TcpStream` and `UnixStream` implement the `AsyncRead` and `AsyncWrite` traits of
 //! [`futures-io`], so the extension traits of [`futures`] work on them. A shared reference to a

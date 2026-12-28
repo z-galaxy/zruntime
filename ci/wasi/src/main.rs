@@ -58,6 +58,8 @@ fn main() {
     #[cfg(target_env = "p2")]
     run("tcp", tcp);
     #[cfg(target_env = "p2")]
+    run("tcp_host", tcp_host);
+    #[cfg(target_env = "p2")]
     run("tcp_refused", tcp_refused);
     #[cfg(target_env = "p2")]
     run("udp", udp);
@@ -375,6 +377,23 @@ fn tcp() {
         assert_eq!(peer, client.local_addr().unwrap());
         assert!(rest.is_empty());
     });
+}
+
+/// A stream connects to a host name, which the host of the program looks up.
+#[cfg(target_env = "p2")]
+fn tcp_host() {
+    use std::net::Ipv4Addr;
+
+    use zruntime::net::{TcpListener, TcpStream};
+
+    let runtime = LocalRuntime::new().unwrap();
+    let listener = TcpListener::bind(&runtime, (Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+
+    let stream = TcpStream::connect_host(&runtime, ("localhost", address.port()));
+
+    let stream = runtime.block_on(stream).unwrap();
+    assert_eq!(stream.peer_addr().unwrap(), address);
 }
 
 /// A connect to a port nobody listens on fails with `ConnectionRefused`, once the runtime has

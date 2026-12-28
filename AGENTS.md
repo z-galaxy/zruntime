@@ -93,7 +93,9 @@ which says whether it left the connection under way, and only such a connection 
 that was made, and that its peer has closed since, has no peer, as one under way has none yet.
 
 The `tcp` and `udp` features imply `unblock` too, for `net::resolve`, which either of them gives: it
-looks up the addresses of a host name on a thread of `unblock`'s pool.
+looks up the addresses of a host name on a thread of `unblock`'s pool. `TcpStream::connect_host`
+tries those addresses in turn. `TcpStream::connect` takes no host name itself: a trait of addresses
+and of names in place of its `Into<SocketAddr>` would break the callers that are generic over that.
 
 A non-default `process` feature, which implies `runtime` and `unblock` and adds `windows-sys`'s
 `Win32_Foundation` and `Win32_System_Threading` features on Windows, gives `zruntime::process`:

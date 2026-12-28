@@ -13,7 +13,7 @@ use std::{
 /// lookup, and is returned as it is.
 ///
 /// The addresses are in the order that the system gives them. A host can have both IPv4 and IPv6
-/// addresses.
+/// addresses. To connect a TCP stream to a host name, use `TcpStream::connect_host`.
 ///
 /// A lookup blocks until the resolver of the system answers. So it runs as blocking work on the
 /// pool of threads that `zruntime::unblock()` uses, and the thread that polls the future runs its

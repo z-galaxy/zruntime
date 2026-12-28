@@ -6,17 +6,18 @@
 //! mean something on a shared runtime and are written for that.
 //!
 //! The first tests are of making a connection: that a connection carries bytes both ways, that a
-//! refused one reports why, that one the listener has no room for yet is waited for, and that one
-//! which is waited for and then fails reports why. Then come the tests of the mode the sockets are
-//! in: that the stream a listener accepts, and the sockets made from std's, never block the
-//! thread, and those of a stream handed back to std, which is the same connection, in the same
-//! mode, and watched by nobody. Closing and shutting down follow, closing twice included, then
-//! vectored writes and reads, the ways of sharing a stream, and what a call that has to wait does:
-//! a write waits for room and a read for bytes, without spinning, and giving up an `accept` loses
-//! no connection. After them come the tests of `incoming`, `peek` and the socket options, of a
-//! shared runtime's sockets crossing threads, serving tasks and having several of them wait at
-//! once, and last, of the runtime that the sockets hand out, of their `Debug` and descriptors, of
-//! the halves that a stream splits into, and of the auto traits.
+//! refused one reports why, that the addresses of a host are tried in turn, that a connection the
+//! listener has no room for yet is waited for, and that one which is waited for and then fails
+//! reports why. Then come the tests of the mode the sockets are in: that the stream a listener
+//! accepts, and the sockets made from std's, never block the thread, and those of a stream handed
+//! back to std, which is the same connection, in the same mode, and watched by nobody. Closing and
+//! shutting down follow, closing twice included, then vectored writes and reads, the ways of
+//! sharing a stream, and what a call that has to wait does: a write waits for room and a read for
+//! bytes, without spinning, and giving up an `accept` loses no connection. After them come the
+//! tests of `incoming`, `peek` and the socket options, of a shared runtime's sockets crossing
+//! threads, serving tasks and having several of them wait at once, and last, of the runtime that
+//! the sockets hand out, of their `Debug` and descriptors, of the halves that a stream splits into,
+//! and of the auto traits.
 
 #[cfg(unix)]
 use std::os::fd::AsRawFd;
@@ -26,11 +27,11 @@ use std::{
     cell::Cell,
     future::poll_fn,
     io::{self, IoSlice, Read, Write},
-    net::Shutdown,
+    net::{Shutdown, SocketAddr, ToSocketAddrs},
     pin::{Pin, pin},
     sync::Arc,
     task::Poll,
-    thread,
+    thread, vec,
 };
 
 use futures::{
@@ -93,6 +94,44 @@ in_both_modes! {
             .unwrap_err();
 
         assert_eq!(error.kind(), io::ErrorKind::ConnectionRefused);
+    }
+}
+
+in_both_modes! {
+    /// A host is connected to at its first address that takes the connection: one that refuses it
+    /// is passed over.
+    fn a_host_is_connected_to_at_the_address_that_takes_the_connection<M>() {
+        let runtime = Runtime::<M>::new().unwrap();
+        let refused = RefusedPort::new();
+        let listener = TcpListener::bind(&runtime, loopback()).unwrap();
+        let address = listener.local_addr().unwrap();
+
+        let host = Host(vec![refused.address(), address]);
+        let stream = runtime
+            .block_on(TcpStream::connect_host(&runtime, host))
+            .unwrap();
+
+        assert_eq!(stream.peer_addr().unwrap(), address);
+    }
+}
+
+in_both_modes! {
+    /// A host none of whose addresses takes the connection fails with the error of the connect, and
+    /// one that has no address with `InvalidInput`.
+    fn a_host_that_no_address_connects_to_reports_why<M>() {
+        let runtime = Runtime::<M>::new().unwrap();
+        let refused = RefusedPort::new();
+
+        let host = Host(vec![refused.address()]);
+        let error = runtime
+            .block_on(TcpStream::connect_host(&runtime, host))
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::ConnectionRefused);
+
+        let error = runtime
+            .block_on(TcpStream::connect_host(&runtime, Host(vec![])))
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
     }
 }
 
@@ -832,7 +871,8 @@ fn a_shared_stream_crosses_threads() {
 }
 
 /// The tasks of a shared runtime use sockets: their futures are `Send`, which spawning one
-/// checks, and the runtime runs them to the end.
+/// checks, and the runtime runs them to the end. The client connects through `connect_host`, whose
+/// future holds one of `connect`.
 #[test]
 #[timeout(15000)]
 fn shared_tasks_use_sockets() {
@@ -849,7 +889,7 @@ fn shared_tasks_use_sockets() {
         let client = runtime.spawn("a client", {
             let runtime = runtime.clone();
             async move {
-                let mut stream = TcpStream::connect(&runtime, address).await.unwrap();
+                let mut stream = TcpStream::connect_host(&runtime, address).await.unwrap();
                 stream.write_all(b"hello").await.unwrap();
                 stream.close().await.unwrap();
 
@@ -1313,6 +1353,17 @@ fn local_sockets_are_unpin() {
     unpin::<ReadHalf<Local>>();
     unpin::<WriteHalf<Local>>();
     unpin::<ReuniteError<Local>>();
+}
+
+/// A host that has the addresses it holds.
+struct Host(Vec<SocketAddr>);
+
+impl ToSocketAddrs for Host {
+    type Iter = vec::IntoIter<SocketAddr>;
+
+    fn to_socket_addrs(&self) -> io::Result<Self::Iter> {
+        Ok(self.0.clone().into_iter())
+    }
 }
 
 /// A connected pair: the end that connected, and the end the listener accepted.
