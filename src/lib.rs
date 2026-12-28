@@ -69,6 +69,20 @@ mod unwind;
 #[cfg(any(feature = "runtime", feature = "fs"))]
 mod vectored;
 
+// `tracing` builds nothing without `runtime`, `unix` nothing off unix, and `unblock` nothing on
+// WASI. Each turns its dependencies on there all the same. A feature cannot leave a dependency out
+// where another feature is off, or for some platforms alone. These imports keep cargo from warning
+// of an unused dependency in a build of such a feature alone.
+#[cfg(all(feature = "tracing", not(feature = "runtime")))]
+use tracing as _;
+#[cfg(all(
+    feature = "unix",
+    not(any(unix, all(target_os = "wasi", target_env = "p1")))
+))]
+use zocket as _;
+#[cfg(all(feature = "unblock", target_os = "wasi"))]
+use {futures_core as _, futures_io as _};
+
 #[cfg(all(feature = "runtime", any(unix, target_os = "wasi")))]
 use std::os::fd::AsFd as AsSource;
 #[cfg(all(feature = "runtime", windows))]
