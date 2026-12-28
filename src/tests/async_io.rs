@@ -426,6 +426,39 @@ in_both_modes! {
 }
 
 in_both_modes! {
+    /// A task that yields goes behind a task whose I/O is ready by then. The runtime looks at its
+    /// I/O first, though no task was ready as the other yielded.
+    fn a_task_that_yields_goes_behind_one_whose_io_is_ready<M, P>() {
+        let runtime = Runtime::<M>::new().unwrap();
+        let (near, mut far) = tcp_pair();
+        let near = P::new(AsyncIo::new(&runtime, near).unwrap());
+        let found = Arc::new(AtomicBool::new(false));
+        let reader = runtime.spawn("a reader", {
+            let (near, found) = (near.clone(), found.clone());
+            async move {
+                near.readable().await.unwrap();
+                found.store(true, Ordering::SeqCst);
+            }
+        });
+        let yielder = runtime.spawn("a task that yields", async move {
+            // The reader waits by now, as it was spawned first.
+            far.write_all(b"!").unwrap();
+            // The byte can take a moment to get there.
+            while near.get_ref().peek(&mut [0]).is_err() {
+                thread::yield_now();
+            }
+            assert!(!found.load(Ordering::SeqCst));
+            crate::yield_now().await;
+
+            found.load(Ordering::SeqCst)
+        });
+
+        assert!(runtime.block_on(yielder).unwrap());
+        runtime.block_on(reader).unwrap();
+    }
+}
+
+in_both_modes! {
     /// `writable` completes on a socket that has room to write in, as every fresh one has.
     fn writable_completes_on_a_fresh_socket<M>() {
         let runtime = Runtime::<M>::new().unwrap();

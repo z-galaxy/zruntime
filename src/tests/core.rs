@@ -704,6 +704,120 @@ in_both_modes! {
 }
 
 in_both_modes! {
+    /// The runtime looks at its timers and I/O each time that a task yields, though no other task
+    /// is ready, rather than once the task has been through a batch of polls.
+    fn a_task_that_yields_lets_the_runtime_look_at_its_timers<M>() {
+        let runtime = Runtime::<M>::new().unwrap();
+        let turns = Arc::new(AtomicUsize::new(0));
+        let task = M::spawn(&runtime, "a task that yields", {
+            let turns = turns.clone();
+            async move {
+                for _ in 0..BATCH * 2 {
+                    turns.fetch_add(1, Ordering::AcqRel);
+                    crate::yield_now().await;
+                }
+            }
+        });
+
+        let turns = runtime.block_on(async {
+            next_look_at_timers(&runtime).await;
+
+            turns.load(Ordering::Acquire)
+        });
+
+        assert_eq!(turns, 1);
+        assert!(!task.is_finished());
+    }
+}
+
+in_both_modes! {
+    /// A task that yields goes behind every task that is ready, also if those take more than one
+    /// batch.
+    fn a_task_that_yields_goes_behind_those_that_are_ready<M>() {
+        const TASKS: usize = BATCH * 2;
+
+        let runtime = Runtime::<M>::new().unwrap();
+        let ran = Arc::new(AtomicUsize::new(0));
+        let yielder = M::spawn(&runtime, "a task that yields", {
+            let ran = ran.clone();
+            async move {
+                assert_eq!(ran.load(Ordering::Acquire), 0);
+                crate::yield_now().await;
+
+                ran.load(Ordering::Acquire)
+            }
+        });
+        for _ in 0..TASKS {
+            let ran = ran.clone();
+            M::spawn(&runtime, "a task that counts", async move {
+                ran.fetch_add(1, Ordering::AcqRel);
+            })
+            .detach();
+        }
+
+        assert_eq!(runtime.block_on(yielder).unwrap(), TASKS);
+    }
+}
+
+in_both_modes! {
+    /// The future passed to `block_on` lets the tasks have their turn as it yields. The wait of the
+    /// runtime after that does not sleep, because the future has yet to go on.
+    fn the_future_of_block_on_yields_to_the_tasks<M>() {
+        let runtime = Runtime::<M>::new().unwrap();
+        let ran = Arc::new(AtomicBool::new(false));
+        let task = M::spawn(&runtime, "a task that sets a flag", {
+            let ran = ran.clone();
+            async move { ran.store(true, Ordering::Release) }
+        });
+
+        runtime.block_on(async {
+            crate::yield_now().await;
+            assert!(ran.load(Ordering::Acquire));
+            // Nothing else would end a wait from here on.
+            crate::yield_now().await;
+        });
+
+        assert!(task.is_finished());
+    }
+}
+
+in_both_modes! {
+    /// The future passed to `block_on` is not in the queue of the tasks. So it goes on after two
+    /// batches of them, though one more is ready.
+    fn the_future_of_block_on_goes_on_before_the_last_of_many_tasks<M>() {
+        const TASKS: usize = BATCH * 2 + 1;
+
+        let runtime = Runtime::<M>::new().unwrap();
+        let ran = Arc::new(AtomicUsize::new(0));
+        for _ in 0..TASKS {
+            let ran = ran.clone();
+            M::spawn(&runtime, "a task that counts", async move {
+                ran.fetch_add(1, Ordering::AcqRel);
+            })
+            .detach();
+        }
+
+        runtime.block_on(crate::yield_now());
+
+        assert_eq!(ran.load(Ordering::Acquire), TASKS - 1);
+    }
+}
+
+in_both_modes! {
+    /// A blocking executor that a task runs gets a future that yields done, though the runtime has
+    /// no turn as long as the executor blocks the thread.
+    fn a_yield_does_not_hold_a_blocking_executor_up<M>() {
+        let runtime = Runtime::<M>::new().unwrap();
+
+        let task = M::spawn(&runtime, "a task that blocks", async {
+            block_on(crate::yield_now());
+        });
+        runtime.block_on(task).unwrap();
+        runtime.block_on(async { block_on(crate::yield_now()) });
+    }
+}
+
+in_both_modes! {
     fn sleep_resolves_once_the_duration_has_passed<M>() {
         let runtime = Runtime::<M>::new().unwrap();
         let started = Instant::now();

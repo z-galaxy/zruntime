@@ -1,11 +1,13 @@
 //! Tests of the budget of I/O operations that a poll may complete, at the level of the functions
 //! that keep it: when an operation proceeds and when it yields, that a spent budget turns away
 //! every operation that asks, what a poll starts with and what it leaves behind, and that a future
-//! run by `unconstrained` has no budget, and leaves the poll around it with the budget it had.
+//! run by `unconstrained` has no budget, and leaves the poll around it with the budget it had. And
+//! a test of `yield_now` under an executor that is no runtime of this crate.
 //!
 //! What a runtime and its I/O do with the budget is tested where they are: in the `async_io` module
 //! for the handle of a source, in the `helper` module for the `block_on` of a runtime with a seat,
-//! and in the `net::unix` module for a `send_to`, which counts for itself.
+//! and in the `net::unix` module for a `send_to`, which counts for itself. What a runtime does with
+//! a task that yields is tested in the `core` and `async_io` modules.
 
 use std::{
     future::{Ready, poll_fn, ready},
@@ -18,7 +20,7 @@ use std::{
 use ntest::timeout;
 
 use super::core::counting_waker;
-use crate::coop::{self, budgeted, poll_proceed, spend, unconstrained};
+use crate::coop::{self, budgeted, poll_proceed, spend, unconstrained, yield_now};
 
 /// A thread that is inside no poll of a runtime has no budget, so that whatever polls a future
 /// there is not held to one: every operation proceeds, however many there are, and none wakes a
@@ -270,6 +272,24 @@ fn unconstrained_has_room_for_its_future_once() {
     let size = size_of::<Option<Ready<[u8; 1024]>>>();
 
     assert_eq!(size_of_val(&unconstrained(ready([0u8; 1024]))), size);
+}
+
+/// Whenever the future of `yield_now` returns `Pending`, it has woken its task already. So any
+/// executor gets it done.
+#[test]
+#[timeout(15000)]
+fn a_yield_wakes_its_task_at_once() {
+    let (woken, waker) = counting_waker();
+    let mut cx = Context::from_waker(&waker);
+    let mut yielding = pin!(yield_now());
+
+    let mut num_pending = 0;
+    while yielding.as_mut().poll(&mut cx).is_pending() {
+        num_pending += 1;
+        assert_eq!(woken.count(), num_pending);
+    }
+
+    assert_ne!(num_pending, 0);
 }
 
 /// How many operations proceed, up to `most`, before one yields. Each that proceeds completes.
