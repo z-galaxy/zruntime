@@ -116,7 +116,9 @@ process ID. Dropping a `Child` leaves the process running unless `kill_on_drop(t
 still-running child that is let go of is reaped from a thread of that same pool unless
 `reap_on_drop(false)`, so that the waits of a program that lets go of, or waits for, many
 long-running children never fill the pool that the rest of the blocking work shares. It builds
-nothing on WASI, which has no child processes.
+nothing on WASI, which has no child processes. Redox has neither a descriptor to watch for the exit
+nor a call that waits for it and leaves the child unreaped: a wait there looks at the status of the
+child every 10 ms, on a timer of the runtime.
 
 A non-default `signal` feature, which implies `runtime` and adds `errno` on unix, for the C
 library's `errno`, which a handler puts back as it found it, and `windows-sys`'s `Win32_Foundation`
@@ -222,7 +224,8 @@ cargo +nightly miri test --no-default-features --features lock,broadcast,mpmc,un
 cargo build --release --target wasm32-unknown-unknown --manifest-path ci/wasm/Cargo.toml
 node ci/wasm/run.mjs ci/wasm/target/wasm32-unknown-unknown/release/zruntime_wasm_check.wasm
 
-# Lint the builds for WASI, as CI does: with every feature on, and with each alone
+# Lint the builds for WASI, as CI does: with every feature on, and with each alone. CI also fails on
+# cargo's own warnings (`CARGO_BUILD_WARNINGS=deny`), such as that of an unused dependency
 cargo clippy --all-features --target wasm32-wasip1 -- -D warnings
 cargo clippy --all-features --target wasm32-wasip2 -- -D warnings
 cargo clippy --no-default-features --features tcp --target wasm32-wasip1 -- -D warnings
@@ -242,7 +245,14 @@ cargo check --all-features --target x86_64-pc-windows-gnu
 cargo check --all-features --target x86_64-apple-darwin
 cargo check --all-features --target x86_64-unknown-freebsd
 cargo check --all-features --target x86_64-unknown-netbsd
+cargo check --all-features --target x86_64-unknown-redox
 cargo check --all-features --target aarch64-linux-android
+
+# Check the builds for the platforms that rustup has no std for, with one built from source, as CI
+# does (needs nightly, with its rust-src component)
+cargo +nightly check -Z build-std --all-targets --all-features --target x86_64-unknown-openbsd
+cargo +nightly check -Z build-std --all-targets --all-features --target x86_64-unknown-dragonfly
+cargo +nightly check -Z build-std --all-targets --all-features --target x86_64-unknown-haiku
 ```
 
 ### Documentation
@@ -315,8 +325,8 @@ src/
 │                 # I/O
 ├── process/      # [process feature, not on WASI] Async child processes: mod.rs, Command and
 │                 # Child, and the pool that the waits for children run on; stdio.rs, the pipes;
-│                 # exit/, the wait for a child's exit: kqueue.rs (Apple, the BSDs), pool.rs
-│                 # (elsewhere, behind a pidfd on Linux)
+│                 # exit/, the wait for a child's exit: kqueue.rs (Apple, the BSDs), timer.rs
+│                 # (Redox), pool.rs (elsewhere, behind a pidfd on Linux)
 ├── signal/       # [signal feature, not on WASI] Async signals: mod.rs, Signals, Signal and the
 │                 # registry of listeners that every runtime shares; unix.rs, the handler, the
 │                 # pipe it wakes the listeners through, and sigaction; windows.rs, the console's
@@ -375,9 +385,9 @@ runtime that starts a test binary has the signal ignored.
 its state. `Local` builds it from `Rc`/`RefCell`/`Cell`, stays on its thread, and runs any
 `'static` future; `Shared` builds it from `Arc`/`Mutex`, is `Send + Sync` by auto traits alone (the
 runtime has no `unsafe impl`: the library's only ones are the `Send` and `Sync` impls of
-`sync::lock`), and runs `Send` futures. The sealed trait in `mode.rs` is the single place that names
-which: everything else in `scheduler/`, `reactor.rs` and `runtime.rs` is written once, generic
-over `M`.
+`sync::lock` and, on Haiku, the `Send` impl of the actions that `signal` keeps), and runs `Send`
+futures. The sealed trait in `mode.rs` is the single place that names which: everything else in
+`scheduler/`, `reactor.rs` and `runtime.rs` is written once, generic over `M`.
 
 **Two flavours of the event, the channels and the locks**: `Event`, `broadcast`, `mpmc` and `lock`
 at the root of the crate are for the tasks of one thread, and keep their state in
@@ -789,7 +799,7 @@ which such a panic then drops, giving back what it took over.
   pool that the waits for children run on (`mod.rs`), the pipes to a child (`stdio.rs`), and the
   wait for a child's exit (`exit/`), which the reactor watches through a kqueue of the child's own
   on Apple's platforms and the BSDs (`kqueue.rs`) and a pidfd on Linux, and a thread of the `WAITS`
-  pool runs elsewhere (`pool.rs`)
+  pool runs elsewhere (`pool.rs`), but on Redox, whose wait is a pause on a timer (`timer.rs`)
 - `src/signal/`: [signal feature] Async signals: `Signals`, `Signal` and the registry of listeners
   that every runtime shares (`mod.rs`), the handler that marks a signal arrived, the pipe it wakes
   the listeners through and the `sigaction`s that take a signal over and give it back on unix

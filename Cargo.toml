@@ -63,9 +63,9 @@ udp = ["runtime", "unblock"]
 # unix only: it builds nothing on Windows or WASI.
 unix = ["runtime", "dep:zocket"]
 # The `process` module: async child processes, as `Command`, `Child` and the pipes to a child; it
-# needs `unblock` for the pipes on Windows, and for the pool of threads that waits for a child where
-# the runtime cannot watch for its exit and collects one that is dropped while it runs on unix. It
-# builds nothing on WASI, which has no child processes.
+# needs `unblock` for the pipes on Windows, and for a pool of threads. On some platforms, such as
+# Windows, a thread of that pool waits for a child to exit. On unix, one collects a child that is
+# dropped while it runs. The feature builds nothing on WASI, which has no child processes.
 process = [
     "runtime",
     "unblock",
@@ -105,7 +105,7 @@ tracing = { version = "0.1.44", default-features = false, features = ["std"], op
 # which cannot create a socket and which zocket builds nothing for. A feature can still name it as
 # `dep:zocket`; on that target it then pulls in nothing. On Windows and WASI's preview 2, the `unix`
 # feature alone pulls it in unused: the `tcp` feature needs it there, and a feature cannot name a
-# dependency for some platforms alone.
+# dependency for some platforms alone. An import in `src/lib.rs` keeps cargo from warning of that.
 [target.'cfg(not(all(target_os = "wasi", target_env = "p1")))'.dependencies]
 zocket = { version = "0.2.1", optional = true }
 

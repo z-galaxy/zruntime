@@ -121,6 +121,13 @@ pub(super) struct Handlers {
     previous: [Option<libc::sigaction>; Signal::ALL.len()],
 }
 
+// SAFETY: the actions are the only field. On Haiku, an action has a pointer to the data of its
+// handler, and nothing else keeps it from being `Send`. Nothing here follows that pointer: it only
+// goes back to the system with its action. An action is set for the process, so any thread may set
+// it.
+#[cfg(target_os = "haiku")]
+unsafe impl Send for Handlers {}
+
 impl Handlers {
     pub(super) const fn new() -> Self {
         Self {
@@ -131,7 +138,8 @@ impl Handlers {
     /// Sets zruntime's handler for `signal`, and keeps the action it takes the place of.
     pub(super) fn take(&mut self, signal: Signal) -> io::Result<()> {
         // SAFETY: all zeroes are a valid `sigaction`: its fields are integers, a set of signals
-        // and, on some platforms, an optional function pointer, for which they are `None`.
+        // and, on some platforms, a pointer, for which they are null, or an optional function
+        // pointer, for which they are `None`.
         let mut action: libc::sigaction = unsafe { mem::zeroed() };
         action.sa_sigaction = handler();
         // A call that the signal interrupts on another thread is restarted, where the OS can

@@ -17,13 +17,14 @@
 //! while a thread is running [`Runtime::block_on`] on that runtime. They also make progress while
 //! the helper thread runs the runtime, as it does for one from `SharedRuntime::current`. On Linux
 //! (with pidfd support), on Apple's platforms and on the BSDs, the reactor also watches for the
-//! process to exit, so a wait for the exit makes progress in the same way.
+//! process to exit, so a wait for the exit makes progress in the same way. So does a wait on Redox,
+//! because it uses a timer of the runtime.
 //!
 //! On Windows, the reactor cannot watch a pipe. Each read from and write to a pipe runs as blocking
 //! work on a thread of the pool of [`unblock()`](crate::unblock()), so it makes progress even
-//! while no thread is running `block_on`. The same holds for a wait for the exit on any platform
-//! where the reactor cannot watch for it, which includes Windows. That wait runs on a pool of its
-//! own: see [waiting for a child](self#waiting-for-a-child).
+//! while no thread is running `block_on`. On Windows and some other platforms, a wait for the exit
+//! runs on a pool kept for such waits, so it makes progress without `block_on` too: see
+//! [waiting for a child](self#waiting-for-a-child).
 //!
 //! `Child` and the pipes are generic over the runtime's flavour, on every platform. A child spawned
 //! on a [`LocalRuntime`] is a `Child<Local>` (`Local` is the default). It stays on the thread that
@@ -67,6 +68,10 @@
 //! that waits for many long-running children at once would fill that pool, and all its other
 //! blocking work would wait behind them. A [dropped child](self#dropping-a-child) is collected on
 //! the same pool.
+//!
+//! Redox is an exception. It has neither a descriptor for the runtime to watch, nor a call that
+//! waits for the exit and leaves the status to be collected. There, the wait checks for the exit
+//! every 10 milliseconds, with a timer of the runtime. It holds no thread.
 //!
 //! # Dropping a child
 //!
@@ -661,7 +666,8 @@ where
             }
             // The wait is for the exit alone, and leaves the status to be collected by the
             // `try_wait` above, so a wait that ends is followed by a look at the status, and by
-            // another wait only in the unlikely event that it is not there.
+            // another wait only in the unlikely event that it is not there. On Redox, the wait is
+            // only a pause, so another one follows until the process has exited.
             self.exit.wait(self.guard.get()).await?;
         }
     }
@@ -863,7 +869,8 @@ fn reap(child: std::process::Child) {
 
 /// The pool that the waits for children run on, apart from that of
 /// [`unblock()`](crate::unblock()): the waits that reap a child that is dropped while its process
-/// runs, and, where the runtime cannot watch for the exit of a child, the waits for it.
+/// runs, and, where the runtime cannot watch for the exit of a child, the waits for it, except on
+/// Redox.
 ///
 /// A wait for a child holds its thread for as long as the child runs, which may be as long as the
 /// program does. Such waits are not the work the pool of `unblock()` is for, which ends of its own

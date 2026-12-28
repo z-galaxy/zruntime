@@ -1,6 +1,6 @@
-//! The wait everywhere but on Apple's platforms and the BSDs: blocking work on a thread of the pool
-//! kept for the waits for children, and, on Linux where the system gives one, a pidfd that the
-//! runtime watches instead.
+//! The wait everywhere but on Apple's platforms, the BSDs and Redox: blocking work on a thread of
+//! the pool kept for the waits for children, and, on Linux where the system gives one, a pidfd that
+//! the runtime watches instead.
 //!
 //! The work is a thread held for as long as the child runs, so it is started by the first wait for
 //! the exit rather than by the child's creation, and a child that nobody waits for holds none. It
