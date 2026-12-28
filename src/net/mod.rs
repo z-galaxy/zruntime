@@ -32,8 +32,9 @@
 //!
 //! `TcpStream` and `UnixStream` implement the `AsyncRead` and `AsyncWrite` traits of
 //! [`futures-io`], so the extension traits of [`futures`] work on them. A shared reference to a
-//! stream implements the traits too, so a reader and a writer can share one stream. Closing a
-//! stream shuts down its write half, and the peer then reads the end of the stream.
+//! stream implements the traits too, so a reader and a writer can share one stream. To move the two
+//! to tasks of their own, split the stream with its `into_split` method, which gives each a half of
+//! it. Closing a stream shuts down its write half, and the peer then reads the end of the stream.
 //!
 //! The streams and the datagram sockets can also run an operation of the caller's on the std
 //! socket, for what their own methods do not do, such as passing file descriptors over a
@@ -114,7 +115,7 @@ pub mod unix;
 mod vectored;
 
 #[cfg(feature = "tcp")]
-pub use tcp::{Incoming, TcpListener, TcpStream};
+pub use tcp::{Incoming, ReadHalf, ReuniteError, TcpListener, TcpStream, WriteHalf};
 #[cfg(feature = "udp")]
 pub use udp::UdpSocket;
 

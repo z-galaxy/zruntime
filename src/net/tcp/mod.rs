@@ -1,5 +1,5 @@
-//! The TCP sockets: [`TcpListener`], [`TcpStream`], and the [`Incoming`] stream of the connections
-//! a listener accepts.
+//! The TCP sockets: [`TcpListener`], [`TcpStream`], the halves that a stream splits into, and the
+//! [`Incoming`] stream of the connections a listener accepts.
 
 #[cfg(any(unix, target_os = "wasi"))]
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, RawFd};
@@ -19,6 +19,10 @@ use futures_io::{AsyncRead, AsyncWrite};
 
 use super::{set_nosigpipe, vectored};
 use crate::{AsyncIo, Local, Mode, Runtime};
+
+mod split;
+
+pub use split::{ReadHalf, ReuniteError, WriteHalf};
 
 /// A TCP socket server, listening for connections.
 ///

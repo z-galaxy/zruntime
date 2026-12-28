@@ -302,8 +302,9 @@ src/
 ├── log.rs        # [runtime feature] Logging through `tracing`, or nothing without it
 ├── mode.rs       # [runtime feature] The sealed `Mode` trait: what Local/Shared build state from
 ├── net/          # [tcp, udp, unix features] Async sockets, each built on `AsyncIo<T, M>`:
-│                 # connect.rs, the non-blocking connect; tcp/mod.rs; udp.rs; unix.rs, the
-│                 # `net::unix` module (unix only); vectored.rs, the streams' vectored I/O
+│                 # connect.rs, the non-blocking connect; tcp/, the TCP sockets (mod.rs) and the
+│                 # halves of a stream (split.rs); udp.rs; unix.rs, the `net::unix` module (unix
+│                 # only); vectored.rs, the streams' vectored I/O
 ├── process/      # [process feature, not on WASI] Async child processes: mod.rs, Command and
 │                 # Child, and the pool that the waits for children run on; stdio.rs, the pipes;
 │                 # exit/, the wait for a child's exit: kqueue.rs (Apple, the BSDs), pool.rs
@@ -663,9 +664,9 @@ neither kind of wait takes the place of the other. A stream implements `futures-
 `&Stream` as well, which is how a reader and a writer share it. No socket is `Clone`. The streams
 and the datagram sockets also hand their `AsyncIo`'s `read_with`, `write_with`, `poll_read_with`
 and `poll_write_with` on, for operations of the caller's on the std socket that none of their own
-methods make, such as passing descriptors with `recvmsg` and `sendmsg`. `UnixStream::into_split`
+methods make, such as passing descriptors with `recvmsg` and `sendmsg`. A stream's `into_split`
 hands out a `ReadHalf` and a `WriteHalf`, each with the traits and the operations of its direction,
-and each a `UnixStream` of its own, which shares the source and the registration of the stream
+and each with an `AsyncIo` of its own, which shares the source and the registration of the stream
 (`AsyncIo::split`, `Registration::split`): each of the two registrations holds the reactor's entry
 for the source in its own direction (`Registration::holds`), and the entry, which keeps the
 directions that are still held (`SourceState::held`), goes with the last of them. So splitting
@@ -675,9 +676,10 @@ stream, whose registration holds both directions again while the other goes hold
 takes no lock either, and give the halves back in a `ReuniteError` where they are of two different
 streams, or of two runtimes, whose keys can be the same. Dropping the write half shuts nothing
 down, unlike tokio's, and closing it shuts down the socket's write half, as closing the stream
-does. On unix, a vectored write of a stream hands up to 1024 buffers to one call of zocket's
-`sendmsg` (`net/vectored.rs`). std's `write_vectored` does not do there: the one of the MSRV sends
-without `MSG_NOSIGNAL`.
+does. The write half of a TCP stream takes the stream's `write_shut` flag along, by which a second
+close shuts nothing down, and a reunion gives the flag back to the stream. On unix, a vectored write
+of a stream hands up to 1024 buffers to one call of zocket's `sendmsg` (`net/vectored.rs`). std's
+`write_vectored` does not do there: the one of the MSRV sends without `MSG_NOSIGNAL`.
 
 **Signals (the `signal` feature)**: what handles a signal is set for the process as a whole, so one
 registry serves every runtime and every listener: `REGISTRY` in `src/signal/mod.rs`, a `Mutex` of

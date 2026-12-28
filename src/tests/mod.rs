@@ -1373,9 +1373,32 @@ struct FsTypesAndFuturesAreSendAndSync;
 /// sent::<zruntime::net::Incoming<'static, zruntime::Local>>();
 /// ```
 ///
+/// ...and the halves of a stream split with `into_split` share the stream, so they are not `Send`
+/// either...
+///
+/// ```compile_fail
+/// fn sent<T>()
+/// where
+///     T: Send,
+/// {
+/// }
+///
+/// sent::<zruntime::net::ReadHalf<zruntime::Local>>();
+/// ```
+///
+/// ```compile_fail
+/// fn sent<T>()
+/// where
+///     T: Send,
+/// {
+/// }
+///
+/// sent::<zruntime::net::WriteHalf<zruntime::Local>>();
+/// ```
+///
 /// ...while the same sockets built on a shared runtime may go anywhere, and so may the stream of
-/// the connections a listener accepts: which is what says the checks above fail for the reason
-/// they were written for and no other.
+/// the connections a listener accepts and the halves of a stream: which says the checks above fail
+/// for the reason they were written for and no other.
 ///
 /// ```
 /// fn sent_and_shared<T>()
@@ -1387,6 +1410,8 @@ struct FsTypesAndFuturesAreSendAndSync;
 /// sent_and_shared::<zruntime::net::TcpStream<zruntime::Shared>>();
 /// sent_and_shared::<zruntime::net::TcpListener<zruntime::Shared>>();
 /// sent_and_shared::<zruntime::net::Incoming<'static, zruntime::Shared>>();
+/// sent_and_shared::<zruntime::net::ReadHalf<zruntime::Shared>>();
+/// sent_and_shared::<zruntime::net::WriteHalf<zruntime::Shared>>();
 /// ```
 #[cfg(all(doctest, feature = "tcp"))]
 struct LocalSocketsStayOnTheirThread;

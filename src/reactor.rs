@@ -637,7 +637,7 @@ where
     /// the second in the writable one, and which the entry goes with the last of: for the halves of
     /// a split stream, each of which waits in its direction, as each direction keeps one waker for
     /// [`poll_io`](Registration::poll_io).
-    #[cfg(all(feature = "unix", unix))]
+    #[cfg(any(feature = "tcp", all(feature = "unix", unix)))]
     pub(crate) fn split(mut self) -> (Self, Self) {
         let read = Self {
             core: self.core.clone(),
@@ -658,7 +658,7 @@ where
     /// The registration that `self` and `other` were split from ([`Registration::split`]), which
     /// holds the entry in both directions again, or the two back as they are where they are not of
     /// one entry.
-    #[cfg(all(feature = "unix", unix))]
+    #[cfg(any(feature = "tcp", all(feature = "unix", unix)))]
     pub(crate) fn reunite(mut self, mut other: Self) -> Result<Self, (Self, Self)> {
         // Keys are unique to a runtime only, so the runtimes have to be the same too.
         if self.key != other.key || !std::ptr::eq(&*self.core, &*other.core) {

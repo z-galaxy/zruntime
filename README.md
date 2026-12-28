@@ -211,7 +211,8 @@ runtime.block_on(async {
 The [`net`] module has TCP and UDP sockets: `TcpListener`, `TcpStream` and `UdpSocket`. On unix,
 its `unix` module has `UnixListener`, `UnixStream` and `UnixDatagram`. They are like the sockets of
 `smol::net`, and work on both flavours of runtime. Streams implement `AsyncRead` and `AsyncWrite`
-from `futures-io`. Connecting never blocks the thread.
+from `futures-io`, and split into a half that reads and a half that writes, which two tasks can own.
+Connecting never blocks the thread.
 
 The TCP and UDP sockets take socket addresses, not host names. To look up a name without blocking
 the thread, run the lookup with [`unblock()`].

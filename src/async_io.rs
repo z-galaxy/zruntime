@@ -361,7 +361,7 @@ where
     /// writing, which the watch ends with the last of: for the halves of a split stream, as each
     /// direction keeps one waiting task for [`poll_read_with`](AsyncIo::poll_read_with) and
     /// [`poll_write_with`](AsyncIo::poll_write_with).
-    #[cfg(all(feature = "unix", unix))]
+    #[cfg(any(feature = "tcp", all(feature = "unix", unix)))]
     pub(crate) fn split(self) -> (Self, Self) {
         let Self { registration, io } = self;
         let (first, second) = registration.split();
@@ -380,7 +380,7 @@ where
 
     /// The handle that `self` and `other` were split from ([`AsyncIo::split`]), or the two back as
     /// they are where they were not split from one.
-    #[cfg(all(feature = "unix", unix))]
+    #[cfg(any(feature = "tcp", all(feature = "unix", unix)))]
     pub(crate) fn reunite(self, other: Self) -> Result<Self, (Self, Self)> {
         match self.registration.reunite(other.registration) {
             // What is left of `other`, its share of the source, goes as this returns.

@@ -15,8 +15,8 @@
 //! a write waits for room and a read for bytes, without spinning, and giving up an `accept` loses
 //! no connection. After them come the tests of `incoming`, `peek` and the socket options, of a
 //! shared runtime's sockets crossing threads, serving tasks and having several of them wait at
-//! once, and last, of the runtime that the sockets hand out, and of their `Debug`, descriptors and
-//! auto traits.
+//! once, and last, of the runtime that the sockets hand out, of their `Debug` and descriptors, of
+//! the halves that a stream splits into, and of the auto traits.
 
 #[cfg(unix)]
 use std::os::fd::AsRawFd;
@@ -49,7 +49,7 @@ use super::{
 };
 use crate::{
     Local, Mode, Runtime, Shared, SharedRuntime,
-    net::{Incoming, TcpListener, TcpStream},
+    net::{Incoming, ReadHalf, ReuniteError, TcpListener, TcpStream, WriteHalf},
     tests::{assert_handle_on, duplicate},
 };
 
@@ -477,8 +477,8 @@ in_both_modes! {
 }
 
 in_both_modes! {
-    /// A vectored write sends the bytes of all its buffers at once, through the stream and a
-    /// reference to it.
+    /// A vectored write sends the bytes of all its buffers at once, through the stream, a reference
+    /// to it and its write half.
     fn a_vectored_write_sends_every_buffer<M>() {
         let runtime = Runtime::<M>::new().unwrap();
         let bufs = [IoSlice::new(b"he"), IoSlice::new(b""), IoSlice::new(b"llo")];
@@ -488,10 +488,12 @@ in_both_modes! {
 
             assert_eq!(client.write_vectored(&bufs).await.unwrap(), 5);
             assert_eq!((&client).write_vectored(&bufs).await.unwrap(), 5);
+            let (_read, mut write) = client.into_split();
+            assert_eq!(write.write_vectored(&bufs).await.unwrap(), 5);
 
-            let mut received = [0; 10];
+            let mut received = [0; 15];
             server.read_exact(&mut received).await.unwrap();
-            assert_eq!(&received, b"hellohello");
+            assert_eq!(&received, b"hellohellohello");
         });
     }
 }
@@ -536,18 +538,20 @@ in_both_modes! {
 
 in_both_modes! {
     /// A vectored read passes over empty buffers at the start and fills the others in order,
-    /// through the stream and a reference to it.
+    /// through the stream, a reference to it and its read half.
     fn a_vectored_read_fills_every_buffer<M>() {
         let runtime = Runtime::<M>::new().unwrap();
 
         runtime.block_on(async {
             let (mut client, mut server) = connected(&runtime).await;
-            client.write_all(b"hellohello").await.unwrap();
+            client.write_all(b"hellohellohello").await.unwrap();
             // The reads that follow must find all the bytes there.
-            while server.peek(&mut [0; 10]).await.unwrap() < 10 {}
+            while server.peek(&mut [0; 15]).await.unwrap() < 15 {}
 
             a_vectored_read_takes_hello(&mut server).await;
             a_vectored_read_takes_hello(&server).await;
+            let (read, _write) = server.into_split();
+            a_vectored_read_takes_hello(read).await;
         });
     }
 }
@@ -994,8 +998,8 @@ fn several_tasks_peek_at_one_stream() {
 }
 
 in_both_modes! {
-    /// A listener, and the streams that connect to it and that it accepts, hand out a handle on the
-    /// runtime that they run on.
+    /// A listener, the streams that connect to it and that it accepts, and the halves of a stream
+    /// hand out a handle on the runtime that they run on.
     fn sockets_hand_out_their_runtime<M>() {
         let runtime = Runtime::<M>::new().unwrap();
         let listener = TcpListener::bind(&runtime, loopback()).unwrap();
@@ -1007,7 +1011,15 @@ in_both_modes! {
             (client, server)
         });
 
-        for handle in [listener.runtime(), client.runtime(), server.runtime()] {
+        let (read, write) = server.into_split();
+
+        let handles = [
+            listener.runtime(),
+            client.runtime(),
+            read.runtime(),
+            write.runtime(),
+        ];
+        for handle in handles {
             assert_handle_on(&runtime, &handle);
         }
     }
@@ -1108,6 +1120,159 @@ in_both_modes! {
     }
 }
 
+in_both_modes! {
+    /// The halves of a split stream read and write on their own, each through its trait and
+    /// through operations of the caller's, and closing the write half ends the stream for the
+    /// peer, which can still answer.
+    fn the_halves_of_a_stream_read_and_write<M>() {
+        let runtime = Runtime::<M>::new().unwrap();
+
+        runtime.block_on(async {
+            let (client, mut server) = connected(&runtime).await;
+            let address = client.local_addr().unwrap();
+            let peer = client.peer_addr().unwrap();
+            let (mut reader, mut writer) = client.into_split();
+            assert_eq!(reader.local_addr().unwrap(), address);
+            assert_eq!(reader.peer_addr().unwrap(), peer);
+            assert_eq!(writer.local_addr().unwrap(), address);
+            assert_eq!(writer.peer_addr().unwrap(), peer);
+
+            writer.write_all(b"ping").await.unwrap();
+            let written = writer.write_with(|mut stream| stream.write(b"!")).await.unwrap();
+            assert_eq!(written, 1);
+            writer.close().await.unwrap();
+            let mut message = Vec::new();
+            server.read_to_end(&mut message).await.unwrap();
+            assert_eq!(message, b"ping!");
+
+            server.write_all(b"pong!").await.unwrap();
+            let mut byte = [0; 1];
+            assert_eq!(reader.peek(&mut byte).await.unwrap(), 1);
+            assert_eq!(&byte, b"p");
+            let mut answer = [0; 4];
+            reader.read_exact(&mut answer).await.unwrap();
+            assert_eq!(&answer, b"pong");
+            let read = reader.read_with(|mut stream| stream.read(&mut byte)).await.unwrap();
+            assert_eq!(read, 1);
+            assert_eq!(&byte, b"!");
+        });
+    }
+}
+
+in_both_modes! {
+    /// Dropping the write half of a split stream shuts nothing down: the peer reads no end of the
+    /// stream, and the read half still receives what the peer sends. The socket closes once both
+    /// halves are dropped, and the peer then reads the end of the stream.
+    fn the_socket_of_a_split_stream_closes_with_both_halves<M>() {
+        let runtime = Runtime::<M>::new().unwrap();
+
+        runtime.block_on(async {
+            let (client, mut server) = connected(&runtime).await;
+            let (mut reader, writer) = client.into_split();
+            drop(writer);
+
+            let mut byte = [0; 1];
+            let read = runtime.timeout(DELAY, server.read(&mut byte)).await;
+            assert!(read.is_err(), "the peer read the end of the stream");
+
+            // The read half waits on the runtime as it did before: the peer sends only once the
+            // read has found nothing to read.
+            let (read, sent) = join(
+                reader.read_exact(&mut byte),
+                after(&runtime, server.write_all(b"?")),
+            )
+            .await;
+            sent.unwrap();
+            read.unwrap();
+            assert_eq!(&byte, b"?");
+
+            drop(reader);
+            assert_eq!(server.read(&mut byte).await.unwrap(), 0);
+        });
+    }
+}
+
+in_both_modes! {
+    /// The halves of a split stream reunite into the stream, whichever of the two the reunion
+    /// starts from, and the stream reads and writes as it did. Its socket is watched as it was
+    /// before the split: once the stream gives it up, the runtime takes it again.
+    fn the_halves_of_a_stream_reunite<M>() {
+        let runtime = Runtime::<M>::new().unwrap();
+
+        runtime.block_on(async {
+            let (client, mut server) = connected(&runtime).await;
+            let (reader, writer) = client.into_split();
+            let client = reader.reunite(writer).unwrap();
+            let (reader, writer) = client.into_split();
+            let mut client = writer.reunite(reader).unwrap();
+
+            client.write_all(b"ping").await.unwrap();
+            let mut message = [0; 4];
+            server.read_exact(&mut message).await.unwrap();
+            assert_eq!(&message, b"ping");
+            server.write_all(b"pong").await.unwrap();
+            client.read_exact(&mut message).await.unwrap();
+            assert_eq!(&message, b"pong");
+
+            // The stream that the runtime takes the socket again for closes it as it goes.
+            drop(TcpStream::from_std(&runtime, client.into_std()).unwrap());
+            assert_eq!(server.read(&mut message).await.unwrap(), 0);
+        });
+    }
+}
+
+in_both_modes! {
+    /// A stream that was closed through its write half is still closed once the halves reunite:
+    /// closing it again leaves its read half open.
+    ///
+    /// A second shutdown of the write half would end the read half on FreeBSD and NetBSD alone, as
+    /// `closing_a_stream_again_leaves_its_read_half_open` explains.
+    fn closing_a_reunited_stream_again_leaves_its_read_half_open<M>() {
+        let runtime = Runtime::<M>::new().unwrap();
+
+        runtime.block_on(async {
+            let (client, mut server) = connected(&runtime).await;
+            let (reader, mut writer) = client.into_split();
+            writer.close().await.unwrap();
+            let mut received = Vec::new();
+            server.read_to_end(&mut received).await.unwrap();
+            assert!(received.is_empty());
+
+            let mut client = reader.reunite(writer).unwrap();
+            client.close().await.unwrap();
+
+            server.write_all(b"still open").await.unwrap();
+            let mut answer = [0; 10];
+            client.read_exact(&mut answer).await.unwrap();
+            assert_eq!(&answer, b"still open");
+        });
+    }
+}
+
+in_both_modes! {
+    /// The halves of two streams do not reunite with each other, and come back as they were: each
+    /// two then reunite into their stream.
+    fn the_halves_of_two_streams_do_not_reunite<M>() {
+        let runtime = Runtime::<M>::new().unwrap();
+
+        runtime.block_on(async {
+            let (first, second) = connected(&runtime).await;
+            let addresses = [first.local_addr().unwrap(), second.local_addr().unwrap()];
+            let (first_reader, first_writer) = first.into_split();
+            let (second_reader, second_writer) = second.into_split();
+
+            let ReuniteError(first_reader, second_writer) =
+                first_reader.reunite(second_writer).unwrap_err();
+            let ReuniteError(second_reader, first_writer) =
+                first_writer.reunite(second_reader).unwrap_err();
+
+            let first = first_reader.reunite(first_writer).unwrap();
+            let second = second_reader.reunite(second_writer).unwrap();
+            assert_eq!([first.local_addr().unwrap(), second.local_addr().unwrap()], addresses);
+        });
+    }
+}
+
 /// A shared runtime's sockets are `Send` and `Sync`, and `Unpin`, which the extension traits of
 /// futures ask of what they read from, write to or iterate over.
 ///
@@ -1126,6 +1291,9 @@ fn shared_sockets_are_send_sync_and_unpin() {
     sent_and_shared::<TcpListener<Shared>>();
     sent_and_shared::<TcpStream<Shared>>();
     sent_and_shared::<Incoming<'static, Shared>>();
+    sent_and_shared::<ReadHalf<Shared>>();
+    sent_and_shared::<WriteHalf<Shared>>();
+    sent_and_shared::<ReuniteError<Shared>>();
 }
 
 /// A local runtime's sockets are `Unpin` too. That they are neither `Send` nor `Sync` is shown by
@@ -1142,6 +1310,9 @@ fn local_sockets_are_unpin() {
     unpin::<TcpListener<Local>>();
     unpin::<TcpStream<Local>>();
     unpin::<Incoming<'static, Local>>();
+    unpin::<ReadHalf<Local>>();
+    unpin::<WriteHalf<Local>>();
+    unpin::<ReuniteError<Local>>();
 }
 
 /// A connected pair: the end that connected, and the end the listener accepted.
