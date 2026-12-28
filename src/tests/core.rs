@@ -635,27 +635,29 @@ in_both_modes! {
     /// the wake writes.
     fn a_wake_from_another_thread_ends_the_wait<M>() {
         let runtime = Runtime::<M>::new().unwrap();
-        let wakers = Arc::new(Mutex::new(None::<Waker>));
+        let (send_waker, receive_waker) = mpsc::channel::<Waker>();
+        let done = Arc::new(AtomicBool::new(false));
+        let started = Instant::now();
         let waker_thread = {
-            let wakers = wakers.clone();
+            let done = done.clone();
             thread::spawn(move || {
+                let waker = receive_waker.recv().unwrap();
                 thread::sleep(Duration::from_millis(50));
-                let waker = wakers.lock().unwrap_or_else(PoisonError::into_inner).take();
-                if let Some(waker) = waker {
-                    waker.wake();
-                }
+                done.store(true, Ordering::Release);
+                waker.wake();
             })
         };
-        let started = Instant::now();
+        let mut polls = 0;
 
         runtime.block_on(async {
-            let mut polled = false;
             poll_fn(|cx| {
-                if polled {
+                polls += 1;
+                if done.load(Ordering::Acquire) {
                     return Poll::Ready(());
                 }
-                polled = true;
-                *wakers.lock().unwrap_or_else(PoisonError::into_inner) = Some(cx.waker().clone());
+                if polls == 1 {
+                    send_waker.send(cx.waker().clone()).unwrap();
+                }
 
                 Poll::Pending
             })
@@ -665,6 +667,8 @@ in_both_modes! {
         assert!(started.elapsed() >= Duration::from_millis(50));
         assert!(started.elapsed() < Duration::from_secs(5));
         waker_thread.join().unwrap();
+        // Once to hand the waker over, and once more as it was woken.
+        assert_eq!(polls, 2);
     }
 }
 
@@ -1482,27 +1486,29 @@ in_both_modes! {
     fn a_wake_from_another_thread_ends_a_busy_wait<M>() {
         let runtime = Runtime::<M>::new().unwrap();
         busy_polling(&runtime);
-        let wakers = Arc::new(Mutex::new(None::<Waker>));
+        let (send_waker, receive_waker) = mpsc::channel::<Waker>();
+        let done = Arc::new(AtomicBool::new(false));
         let started = Instant::now();
         let waker_thread = {
-            let wakers = wakers.clone();
+            let done = done.clone();
             thread::spawn(move || {
+                let waker = receive_waker.recv().unwrap();
                 thread::sleep(Duration::from_millis(50));
-                let waker = wakers.lock().unwrap_or_else(PoisonError::into_inner).take();
-                if let Some(waker) = waker {
-                    waker.wake();
-                }
+                done.store(true, Ordering::Release);
+                waker.wake();
             })
         };
+        let mut polls = 0;
 
         runtime.block_on(async {
-            let mut polled = false;
             poll_fn(|cx| {
-                if polled {
+                polls += 1;
+                if done.load(Ordering::Acquire) {
                     return Poll::Ready(());
                 }
-                polled = true;
-                *wakers.lock().unwrap_or_else(PoisonError::into_inner) = Some(cx.waker().clone());
+                if polls == 1 {
+                    send_waker.send(cx.waker().clone()).unwrap();
+                }
 
                 Poll::Pending
             })
@@ -1512,6 +1518,8 @@ in_both_modes! {
         assert!(started.elapsed() >= Duration::from_millis(50));
         assert!(started.elapsed() < Duration::from_secs(1));
         waker_thread.join().unwrap();
+        // Once to hand the waker over, and once more as it was woken.
+        assert_eq!(polls, 2);
     }
 }
 
@@ -1718,11 +1726,11 @@ fn a_thread_wakes_a_local_task() {
         listener.await;
         *local
     });
+    let started = Instant::now();
     let notifier = thread::spawn(move || {
         thread::sleep(Duration::from_millis(50));
         event.notify(1);
     });
-    let started = Instant::now();
 
     assert_eq!(runtime.block_on(task).unwrap(), 7);
 
