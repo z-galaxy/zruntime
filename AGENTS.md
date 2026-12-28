@@ -586,10 +586,10 @@ polls again at once, inside the same poll of the task, is turned away again, and
 it has to run its future inside `unconstrained`, public and re-exported at the crate root (tokio has
 the same as `tokio::task::unconstrained`): each poll it makes of its future sets `LEFT` to `None`
 and puts the old value back through `Restore`, so that the operations of that future neither wait on
-the budget nor spend it, and the poll around it goes on with what it had left. It is an `async fn`,
-where tokio's returns a type of its own, `Unconstrained`: such a type would have to pin the future
-it runs structurally, which takes `unsafe` code, a dependency such as `pin-project-lite`, or a box
-on every call. No rule in `poll_proceed` can let such an executor through by itself, because a waker
+the budget nor spend it, and the poll around it goes on with what it had left. It returns a private
+type, `Unconstrained`, that pins the future in a field, with an `unsafe` block, and drops it as it
+completes. An `async fn` would have room for it twice: in its argument, and in the local that pins
+it. No rule in `poll_proceed` can let such an executor through by itself, because a waker
 does not identify a future. `select_all` polls many leaf futures with one waker, the task's, within
 one poll; a blocking executor polls one leaf again and again with one waker, its own, within one
 poll; and `poll_proceed` sees the same in both: operations that ask inside one poll, one after
