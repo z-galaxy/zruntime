@@ -14,9 +14,9 @@ pub(super) use crate::vectored::write;
 
 /// Writes the bytes of `buffers`, in order, to the stream socket `socket`, in one call.
 ///
-/// This is zocket's `sendmsg`, which sends with `MSG_NOSIGNAL` where the platform has it: a write
-/// to a peer that has gone must be an error and never a `SIGPIPE`. std's vectored write sends with
-/// the flag only from a release later than this crate's MSRV.
+/// This is zocket's `Socket::send`, which sends with `MSG_NOSIGNAL` where the platform has it: a
+/// write to a peer that has gone must be an error and never a `SIGPIPE`. std's vectored write sends
+/// with the flag only from a release later than this crate's MSRV.
 #[cfg(unix)]
 pub(super) fn write(socket: impl AsFd, buffers: &[IoSlice<'_>]) -> io::Result<usize> {
     // The empty buffers at the start do not count toward the limit below, for the reason that
@@ -30,7 +30,7 @@ pub(super) fn write(socket: impl AsFd, buffers: &[IoSlice<'_>]) -> io::Result<us
     // can wait for the next one.
     let num_buffers = buffers.len().min(MAX_BUFFERS);
 
-    zocket::sendmsg(socket, &buffers[..num_buffers], &[])
+    zocket::Socket::new(socket).send(&zocket::Message::vectored(&buffers[..num_buffers]))
 }
 
 /// The most buffers that one write hands to the system.
