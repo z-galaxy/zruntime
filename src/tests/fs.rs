@@ -18,7 +18,7 @@
 
 use std::{
     env,
-    io::{self, SeekFrom},
+    io::{self, IoSlice, IoSliceMut, SeekFrom},
     path::{Path, PathBuf},
     process,
     sync::atomic::{AtomicUsize, Ordering},
@@ -974,6 +974,27 @@ fn a_large_file_round_trips() {
             small.extend_from_slice(&buf[..len]);
         }
         assert_eq!(small, data);
+    });
+}
+
+/// A vectored read or write passes over any number of empty buffers at its start.
+#[test]
+#[timeout(15000)]
+fn vectored_reads_and_writes_pass_over_empty_buffers() {
+    let dir = TempDir::new();
+
+    block_on(async {
+        let mut bufs = vec![IoSlice::new(b""); 3000];
+        bufs.push(IoSlice::new(b"hello"));
+        let mut file = File::create(dir.join("file")).await.unwrap();
+        assert_eq!(file.write_vectored(&bufs).await.unwrap(), 5);
+
+        let mut read = [0; 5];
+        let mut bufs: Vec<_> = (0..3000).map(|_| IoSliceMut::new(&mut [])).collect();
+        bufs.push(IoSliceMut::new(&mut read));
+        let mut file = File::open(dir.join("file")).await.unwrap();
+        assert_eq!(file.read_vectored(&mut bufs).await.unwrap(), 5);
+        assert_eq!(&read, b"hello");
     });
 }
 

@@ -2,9 +2,10 @@
 //! the runtime can wake it.
 //!
 //! Each check runs in turn and prints its name, and the first one that fails panics, which traps
-//! the module and fails the run. The sockets need preview 2 and a host that grants them: run the
-//! `wasm32-wasip2` build with `wasmtime run -S inherit-network`. Preview 1 cannot create a socket,
-//! and its build checks that the sockets say so.
+//! the module and fails the run. The sockets and the lookup of host names need preview 2 and a host
+//! that grants them: run the `wasm32-wasip2` build with
+//! `wasmtime run -S inherit-network,allow-ip-name-lookup`. Preview 1 cannot create a socket or look
+//! a name up, and its build checks that zruntime says so.
 //!
 //! The filesystem checks, on both previews, need a directory that the host lends the program as
 //! `/data`: pass `--dir <host directory>::/data` to `wasmtime run`. Each works in a directory of
@@ -51,10 +52,13 @@ fn main() {
     run("spawn_outside_block_on", spawn_outside_block_on);
     run("work_left_by_block_on", work_left_by_block_on);
     run("nested_block_on", nested_block_on);
+    run("resolve", resolve);
     #[cfg(target_env = "p2")]
     run("tcp_async_io", tcp_async_io);
     #[cfg(target_env = "p2")]
     run("tcp", tcp);
+    #[cfg(target_env = "p2")]
+    run("tcp_host", tcp_host);
     #[cfg(target_env = "p2")]
     run("tcp_refused", tcp_refused);
     #[cfg(target_env = "p2")]
@@ -319,6 +323,22 @@ fn tcp_async_io() {
     });
 }
 
+/// Preview 2 looks a host name up where the host grants that, and preview 1 says that it cannot.
+fn resolve() {
+    use zruntime::net;
+
+    let runtime = LocalRuntime::new().unwrap();
+    let addresses = runtime.block_on(net::resolve(("localhost", 80)));
+
+    if cfg!(target_env = "p1") {
+        assert_eq!(addresses.unwrap_err().kind(), ErrorKind::Unsupported);
+    } else {
+        let addresses = addresses.unwrap();
+        assert!(!addresses.is_empty());
+        assert!(addresses.iter().all(|address| address.ip().is_loopback()));
+    }
+}
+
 /// A listener and a stream of the `net` module carry bytes both ways, and the end of the stream
 /// when one side closes it.
 #[cfg(target_env = "p2")]
@@ -357,6 +377,23 @@ fn tcp() {
         assert_eq!(peer, client.local_addr().unwrap());
         assert!(rest.is_empty());
     });
+}
+
+/// A stream connects to a host name, which the host of the program looks up.
+#[cfg(target_env = "p2")]
+fn tcp_host() {
+    use std::net::Ipv4Addr;
+
+    use zruntime::net::{TcpListener, TcpStream};
+
+    let runtime = LocalRuntime::new().unwrap();
+    let listener = TcpListener::bind(&runtime, (Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let address = listener.local_addr().unwrap();
+
+    let stream = TcpStream::connect_host(&runtime, ("localhost", address.port()));
+
+    let stream = runtime.block_on(stream).unwrap();
+    assert_eq!(stream.peer_addr().unwrap(), address);
 }
 
 /// A connect to a port nobody listens on fails with `ConnectionRefused`, once the runtime has

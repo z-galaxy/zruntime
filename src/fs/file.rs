@@ -16,7 +16,7 @@ use std::os::windows::io::{AsHandle, AsRawHandle, BorrowedHandle, OwnedHandle, R
 use futures_io::{AsyncRead, AsyncSeek, AsyncWrite};
 
 use super::{Metadata, Permissions, inline};
-use crate::coop;
+use crate::{coop, vectored};
 
 /// An open file, whose reads, writes and seeks run on the thread that polls them.
 ///
@@ -260,7 +260,7 @@ impl AsyncRead for File {
         cx: &mut Context<'_>,
         bufs: &mut [IoSliceMut<'_>],
     ) -> Poll<io::Result<usize>> {
-        poll_inline(cx, || (&self.0).read_vectored(bufs))
+        poll_inline(cx, || vectored::read(&self.0, bufs))
     }
 }
 
@@ -278,7 +278,7 @@ impl AsyncWrite for File {
         cx: &mut Context<'_>,
         bufs: &[IoSlice<'_>],
     ) -> Poll<io::Result<usize>> {
-        poll_inline(cx, || (&self.0).write_vectored(bufs))
+        poll_inline(cx, || vectored::write(&self.0, bufs))
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {

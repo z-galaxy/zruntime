@@ -76,8 +76,8 @@ where
     /// Creates a socket bound to `addr`, on `runtime`.
     ///
     /// `addr` is a socket address: a [`SocketAddr`], or anything that converts into one, such as a
-    /// pair of an [`Ipv4Addr`] and a port. It is never a host name; the
-    /// [module documentation](super) explains what to do instead. Binding to port `0` lets the
+    /// pair of an [`Ipv4Addr`] and a port. It is never a host name:
+    /// [`resolve()`](super::resolve()) looks up the addresses of one. Binding to port `0` lets the
     /// system pick a free port, which [`local_addr`](UdpSocket::local_addr) returns.
     ///
     /// The socket is bound when this returns, and receives the datagrams sent to its address from

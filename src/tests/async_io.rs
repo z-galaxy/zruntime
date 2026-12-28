@@ -699,6 +699,32 @@ in_both_modes! {
 }
 
 in_both_modes! {
+    /// A vectored read or write passes over any number of empty buffers at its start, and does
+    /// nothing where all its buffers are empty.
+    fn vectored_reads_and_writes_pass_over_empty_buffers<M>() {
+        let runtime = Runtime::<M>::new().unwrap();
+        let (near, far) = tcp_pair();
+        let mut near = AsyncIo::new(&runtime, near).unwrap();
+        let mut far = AsyncIo::new(&runtime, far).unwrap();
+
+        runtime.block_on(async {
+            let mut bufs = vec![IoSlice::new(b""); 3000];
+            assert_eq!(near.write_vectored(&bufs).await.unwrap(), 0);
+            bufs.push(IoSlice::new(b"hello"));
+            assert_eq!(near.write_vectored(&bufs).await.unwrap(), 5);
+
+            let empty = || (0..3000).map(|_| IoSliceMut::new(&mut []));
+            let mut bufs: Vec<_> = empty().collect();
+            assert_eq!(far.read_vectored(&mut bufs).await.unwrap(), 0);
+            let mut received = [0; 5];
+            let mut bufs: Vec<_> = empty().chain([IoSliceMut::new(&mut received)]).collect();
+            assert_eq!(far.read_vectored(&mut bufs).await.unwrap(), 5);
+            assert_eq!(&received, b"hello");
+        });
+    }
+}
+
+in_both_modes! {
     /// Flushing completes, and closing flushes and leaves the source open: a write through
     /// the source after it still goes out, and the peer sees no end of the stream.
     ///

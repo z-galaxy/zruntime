@@ -204,7 +204,7 @@ jobs:
   # the MSRV job checks it on the host, and runs the runtime, its shared runtimes without a helper,
   # the filesystem module and the sockets there under wasmtime. The filesystem module works, on both
   # previews, in a new directory of the runner's that wasmtime lends the program as `/data`; the
-  # sockets need preview 2 with the network.
+  # sockets need preview 2 with the network and the lookup of host names.
   wasi:
     runs-on: ubuntu-latest
     needs: [fmt, clippy]
@@ -240,7 +240,7 @@ jobs:
           cargo --locked build --target wasm32-wasip2
           data=$(mktemp -d -p "$RUNNER_TEMP")
           wasmtime run --dir "$data"::/data target/wasm32-wasip1/debug/zruntime-wasi-check.wasm
-          wasmtime run -S inherit-network --dir "$data"::/data \
+          wasmtime run -S inherit-network,allow-ip-name-lookup --dir "$data"::/data \
             target/wasm32-wasip2/debug/zruntime-wasi-check.wasm
 
   doc_build:

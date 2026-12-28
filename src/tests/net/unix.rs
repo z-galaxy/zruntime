@@ -13,13 +13,13 @@
 //! that the stream a listener accepts, the streams of a pair, and the sockets made from std's,
 //! never block the thread, and those of a stream handed back to std, which is the same connection,
 //! in the same mode, and watched by nobody. Closing and shutting down follow, with a write to a
-//! peer that has gone, then the ways of sharing a stream and what a call that has to wait does: a
-//! write waits for room and a read for bytes, without spinning, and giving up an `accept` loses no
-//! connection. After the tests of `incoming` come those of the datagram sockets, a `send_to` that
-//! finds the receiver's queue full and one that finds the budget of its poll spent among them, of
-//! a shared runtime's sockets crossing threads, serving tasks and having several of them wait at
-//! once, and last, of the runtime that the sockets hand out, and of their `Debug`, descriptors and
-//! auto traits.
+//! peer that has gone, then vectored writes and reads, the ways of sharing a stream and what a call
+//! that has to wait does: a write waits for room and a read for bytes, without spinning, and giving
+//! up an `accept` loses no connection. After the tests of `incoming` come those of the datagram
+//! sockets, a `send_to` that finds the receiver's queue full and one that finds the budget of its
+//! poll spent among them, of a shared runtime's sockets crossing threads, serving tasks and having
+//! several of them wait at once, and last, of the runtime that the sockets hand out, and of their
+//! `Debug`, descriptors and auto traits.
 
 #[cfg(target_os = "android")]
 use std::os::android::net::SocketAddrExt;
@@ -28,7 +28,7 @@ use std::os::linux::net::SocketAddrExt;
 use std::{
     cell::Cell,
     future::{Future, poll_fn},
-    io::{self, Read, Write},
+    io::{self, IoSlice, Read, Write},
     net::Shutdown,
     os::fd::AsRawFd,
     path::PathBuf,
@@ -53,7 +53,10 @@ use ntest::timeout;
 use super::leave_room_for_one;
 #[cfg(target_vendor = "apple")]
 use super::unset_nosigpipe;
-use super::{DELAY, after, counting_polls, in_both_modes, pattern};
+use super::{
+    DELAY, a_vectored_read_takes_hello, after, counting_polls, in_both_modes, pattern,
+    write_a_byte_per_buffer,
+};
 #[cfg(target_vendor = "apple")]
 use crate::net::nosigpipe;
 use crate::{
@@ -691,21 +694,13 @@ in_both_modes! {
 }
 
 in_both_modes! {
-    /// A write to a peer that has gone fails with `BrokenPipe`. The stream sends with
-    /// `MSG_NOSIGNAL`, on the platforms that have the flag, so the kernel reports the error
-    /// instead of raising `SIGPIPE`, which would end the process.
+    /// A write to a peer that has gone fails with `BrokenPipe`.
     ///
     /// The writes are made until one fails: the first does on Linux, whose kernel knows at once
     /// that the peer is gone.
     ///
-    /// What this pins down is the error, not the lack of the signal. The Rust runtime that starts
-    /// the test binary ignores `SIGPIPE`, which `/proc/self/status` shows on Linux with the bit of
-    /// the signal set in its `SigIgn` mask, so a send without the flag fails with the same error
-    /// here, and the test passes with the flag or without it. Only a process that leaves the
-    /// signal at its default can tell the two apart, and a test cannot make itself one without
-    /// `libc`. A nightly toolchain makes the whole binary one, with
-    /// `RUSTFLAGS=-Zon-broken-pipe=kill`, and then a send without the flag ends the test process
-    /// with the signal.
+    /// What this pins down is the error, not the lack of a `SIGPIPE`, which the Rust runtime that
+    /// starts the test binary ignores. `tests/sigpipe.rs` is a binary that does not ignore it.
     fn a_write_to_a_peer_that_has_gone_fails_with_broken_pipe<M>() {
         let runtime = Runtime::<M>::new().unwrap();
         let directory = Directory::new("gone");
@@ -721,6 +716,88 @@ in_both_modes! {
             };
 
             assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+        });
+    }
+}
+
+in_both_modes! {
+    /// A vectored write sends the bytes of all its buffers at once, through the stream, a reference
+    /// to it and its write half.
+    fn a_vectored_write_sends_every_buffer<M>() {
+        let runtime = Runtime::<M>::new().unwrap();
+        let directory = Directory::new("vectored-write");
+        let bufs = [IoSlice::new(b"he"), IoSlice::new(b""), IoSlice::new(b"llo")];
+
+        runtime.block_on(async {
+            let (mut client, mut server) = connected(&runtime, &directory).await;
+
+            assert_eq!(client.write_vectored(&bufs).await.unwrap(), 5);
+            assert_eq!((&client).write_vectored(&bufs).await.unwrap(), 5);
+            let (_read, mut write) = client.into_split();
+            assert_eq!(write.write_vectored(&bufs).await.unwrap(), 5);
+
+            let mut received = [0; 15];
+            server.read_exact(&mut received).await.unwrap();
+            assert_eq!(&received, b"hellohellohello");
+        });
+    }
+}
+
+in_both_modes! {
+    /// A vectored write of more buffers than the system takes in one call sends the bytes of the
+    /// first of them, rather than fail.
+    fn a_vectored_write_takes_any_number_of_buffers<M>() {
+        let runtime = Runtime::<M>::new().unwrap();
+        let directory = Directory::new("many-buffers");
+        let bytes = pattern(3000);
+
+        runtime.block_on(async {
+            let (mut client, mut server) = connected(&runtime, &directory).await;
+
+            write_a_byte_per_buffer(&mut client, &bytes).await;
+
+            let mut received = vec![0; bytes.len()];
+            server.read_exact(&mut received).await.unwrap();
+            assert_eq!(received, bytes);
+        });
+    }
+}
+
+in_both_modes! {
+    /// A vectored write sends the bytes that come after any number of empty buffers.
+    fn a_vectored_write_passes_over_empty_buffers<M>() {
+        let runtime = Runtime::<M>::new().unwrap();
+        let directory = Directory::new("empty-buffers");
+
+        runtime.block_on(async {
+            let (mut client, mut server) = connected(&runtime, &directory).await;
+
+            let mut bufs = vec![IoSlice::new(b""); 3000];
+            bufs.push(IoSlice::new(b"hello"));
+            assert_eq!(client.write_vectored(&bufs).await.unwrap(), 5);
+
+            let mut received = [0; 5];
+            server.read_exact(&mut received).await.unwrap();
+            assert_eq!(&received, b"hello");
+        });
+    }
+}
+
+in_both_modes! {
+    /// A vectored read passes over empty buffers at the start and fills the others in order,
+    /// through the stream, a reference to it and its read half.
+    fn a_vectored_read_fills_every_buffer<M>() {
+        let runtime = Runtime::<M>::new().unwrap();
+        let directory = Directory::new("vectored-read");
+
+        runtime.block_on(async {
+            let (mut client, mut server) = connected(&runtime, &directory).await;
+            client.write_all(b"hellohellohello").await.unwrap();
+
+            a_vectored_read_takes_hello(&mut server).await;
+            a_vectored_read_takes_hello(&server).await;
+            let (read, _write) = server.into_split();
+            a_vectored_read_takes_hello(read).await;
         });
     }
 }

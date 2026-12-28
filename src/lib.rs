@@ -66,6 +66,8 @@ mod unblock;
     all(feature = "unblock", not(target_os = "wasi"))
 ))]
 mod unwind;
+#[cfg(any(feature = "runtime", feature = "fs"))]
+mod vectored;
 
 #[cfg(all(feature = "runtime", any(unix, target_os = "wasi")))]
 use std::os::fd::AsFd as AsSource;

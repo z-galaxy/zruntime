@@ -24,7 +24,7 @@
 use std::{
     fmt,
     future::poll_fn,
-    io::{self, IoSlice, Read},
+    io::{self, IoSlice, IoSliceMut, Read},
     net::Shutdown,
     os::{
         fd::{AsFd, AsRawFd, BorrowedFd, RawFd},
@@ -39,7 +39,7 @@ use std::{
 use futures_core::Stream;
 use futures_io::{AsyncRead, AsyncWrite};
 
-use super::{connect, set_nosigpipe};
+use super::{connect, set_nosigpipe, vectored};
 use crate::{AsyncIo, Local, Mode, Runtime, coop};
 
 /// A unix-domain socket server, listening for connections.
@@ -649,6 +649,14 @@ where
     ) -> Poll<io::Result<usize>> {
         Pin::new(&mut &*self).poll_read(cx, buf)
     }
+
+    fn poll_read_vectored(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &mut [IoSliceMut<'_>],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut &*self).poll_read_vectored(cx, bufs)
+    }
 }
 
 impl<M> AsyncWrite for UnixStream<M>
@@ -661,6 +669,14 @@ where
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
         Pin::new(&mut &*self).poll_write(cx, buf)
+    }
+
+    fn poll_write_vectored(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &[IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut &*self).poll_write_vectored(cx, bufs)
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -683,13 +699,20 @@ where
     ) -> Poll<io::Result<usize>> {
         self.io.poll_read_with(cx, |mut stream| stream.read(buf))
     }
+
+    fn poll_read_vectored(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &mut [IoSliceMut<'_>],
+    ) -> Poll<io::Result<usize>> {
+        self.io
+            .poll_read_with(cx, |stream| vectored::read(stream, bufs))
+    }
 }
 
 // A write is zocket's `sendmsg`, which sends with `MSG_NOSIGNAL` where the platform has it, and
 // not std's `Write for &UnixStream`, which does so only from a release later than this crate's
-// MSRV: a write to a peer that has gone must be an error and never a `SIGPIPE`. The vectored
-// methods are left to the traits' defaults, which write the first buffer that is not empty, so
-// that they send as this does: std's vectored write sends without the flag.
+// MSRV: a write to a peer that has gone must be an error and never a `SIGPIPE`.
 impl<M> AsyncWrite for &UnixStream<M>
 where
     M: Mode,
@@ -702,6 +725,15 @@ where
         self.io.poll_write_with(cx, |stream| {
             zocket::sendmsg(stream, &[IoSlice::new(buf)], &[])
         })
+    }
+
+    fn poll_write_vectored(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &[IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        self.io
+            .poll_write_with(cx, |stream| vectored::write(stream, bufs))
     }
 
     fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -870,6 +902,14 @@ where
     ) -> Poll<io::Result<usize>> {
         Pin::new(&mut &self.stream).poll_read(cx, buf)
     }
+
+    fn poll_read_vectored(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &mut [IoSliceMut<'_>],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut &self.stream).poll_read_vectored(cx, bufs)
+    }
 }
 
 impl<M> fmt::Debug for ReadHalf<M>
@@ -985,6 +1025,14 @@ where
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
         Pin::new(&mut &self.stream).poll_write(cx, buf)
+    }
+
+    fn poll_write_vectored(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &[IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut &self.stream).poll_write_vectored(cx, bufs)
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {

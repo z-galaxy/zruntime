@@ -26,7 +26,9 @@ use windows_sys::Win32::Networking::WinSock::{
     FIONBIO, SOCKET, SOCKET_ERROR, WSAGetLastError, ioctlsocket,
 };
 
-use crate::{Interest, Local, Mode, Readiness, Registration, Runtime, Source, coop, mode, reactor};
+use crate::{
+    Interest, Local, Mode, Readiness, Registration, Runtime, Source, coop, mode, reactor, vectored,
+};
 
 /// An async I/O handle: a source that the runtime watches for readiness. Like `smol::Async`.
 ///
@@ -359,7 +361,7 @@ where
     /// writing, which the watch ends with the last of: for the halves of a split stream, as each
     /// direction keeps one waiting task for [`poll_read_with`](AsyncIo::poll_read_with) and
     /// [`poll_write_with`](AsyncIo::poll_write_with).
-    #[cfg(all(feature = "unix", unix))]
+    #[cfg(any(feature = "tcp", all(feature = "unix", unix)))]
     pub(crate) fn split(self) -> (Self, Self) {
         let Self { registration, io } = self;
         let (first, second) = registration.split();
@@ -378,7 +380,7 @@ where
 
     /// The handle that `self` and `other` were split from ([`AsyncIo::split`]), or the two back as
     /// they are where they were not split from one.
-    #[cfg(all(feature = "unix", unix))]
+    #[cfg(any(feature = "tcp", all(feature = "unix", unix)))]
     pub(crate) fn reunite(self, other: Self) -> Result<Self, (Self, Self)> {
         match self.registration.reunite(other.registration) {
             // What is left of `other`, its share of the source, goes as this returns.
@@ -583,7 +585,7 @@ where
         cx: &mut Context<'_>,
         bufs: &mut [IoSliceMut<'_>],
     ) -> Poll<io::Result<usize>> {
-        self.poll_read_with(cx, |mut io| io.read_vectored(bufs))
+        self.poll_read_with(cx, |io| vectored::read(io, bufs))
     }
 }
 
@@ -608,7 +610,7 @@ where
         cx: &mut Context<'_>,
         bufs: &[IoSlice<'_>],
     ) -> Poll<io::Result<usize>> {
-        self.poll_write_with(cx, |mut io| io.write_vectored(bufs))
+        self.poll_write_with(cx, |io| vectored::write(io, bufs))
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {

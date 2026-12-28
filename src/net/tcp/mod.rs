@@ -1,5 +1,5 @@
-//! The TCP sockets: [`TcpListener`], [`TcpStream`], and the [`Incoming`] stream of the connections
-//! a listener accepts.
+//! The TCP sockets: [`TcpListener`], [`TcpStream`], the halves that a stream splits into, and the
+//! [`Incoming`] stream of the connections a listener accepts.
 
 #[cfg(any(unix, target_os = "wasi"))]
 use std::os::fd::{AsFd, AsRawFd, BorrowedFd, RawFd};
@@ -7,8 +7,8 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, RawFd};
 use std::os::windows::io::{AsRawSocket, AsSocket, BorrowedSocket, RawSocket};
 use std::{
     fmt,
-    io::{self, Read, Write},
-    net::{Shutdown, SocketAddr},
+    io::{self, IoSlice, IoSliceMut, Read, Write},
+    net::{Shutdown, SocketAddr, ToSocketAddrs},
     pin::Pin,
     sync::atomic::{AtomicBool, Ordering},
     task::{Context, Poll, ready},
@@ -17,8 +17,12 @@ use std::{
 use futures_core::Stream;
 use futures_io::{AsyncRead, AsyncWrite};
 
-use super::set_nosigpipe;
+use super::{resolve, set_nosigpipe, vectored};
 use crate::{AsyncIo, Local, Mode, Runtime};
+
+mod split;
+
+pub use split::{ReadHalf, ReuniteError, WriteHalf};
 
 /// A TCP socket server, listening for connections.
 ///
@@ -85,8 +89,8 @@ where
     /// Creates a listener bound to `addr`, on `runtime`.
     ///
     /// `addr` is a socket address: a [`SocketAddr`], or anything that converts into one, such as a
-    /// pair of an [`Ipv4Addr`](std::net::Ipv4Addr) and a port. It is never a host name; the
-    /// [module documentation](super) explains what to do instead. Binding to port `0` lets the
+    /// pair of an [`Ipv4Addr`](std::net::Ipv4Addr) and a port. It is never a host name:
+    /// [`resolve()`](super::resolve()) looks up the addresses of one. Binding to port `0` lets the
     /// system pick a free port, which [`local_addr`](TcpListener::local_addr) returns.
     ///
     /// The listener is bound and listening when this returns.
@@ -387,8 +391,8 @@ where
     /// Creates a stream connected to `addr`, on `runtime`.
     ///
     /// `addr` is a socket address: a [`SocketAddr`], or anything that converts into one, such as a
-    /// pair of an [`Ipv4Addr`](std::net::Ipv4Addr) and a port. It is never a host name; the
-    /// [module documentation](super) explains what to do instead.
+    /// pair of an [`Ipv4Addr`](std::net::Ipv4Addr) and a port. To connect to a host name, use
+    /// [`connect_host`](TcpStream::connect_host).
     ///
     /// The connection does not block the thread. The future waits until the runtime reports that
     /// the connection is made or has failed.
@@ -416,6 +420,61 @@ where
             io,
             write_shut: AtomicBool::new(false),
         })
+    }
+
+    /// Creates a stream connected to `host`, a host name and a port, on `runtime`.
+    ///
+    /// [`resolve()`] looks up the addresses of `host`. Its documentation says what `host` can be,
+    /// and where the lookup runs. The addresses are then tried one after another, in the order that
+    /// the system gives them, and the stream is connected to the first one that takes the
+    /// connection.
+    ///
+    /// An address that does not answer holds up the ones after it until the system gives up on it.
+    /// That can take minutes. Bound the wait with [`Runtime::timeout`].
+    ///
+    /// # Errors
+    ///
+    /// Fails if the lookup fails. If no address takes the connection, returns the error of the last
+    /// one. Fails with [`InvalidInput`](io::ErrorKind::InvalidInput) if `host` has no address.
+    ///
+    /// # Cancel safety
+    ///
+    /// Dropping the future before it completes gives up the connection attempt. A lookup that has
+    /// started runs to its end, and holds a thread of the pool of [`resolve()`] until then.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use std::net::Ipv4Addr;
+    ///
+    /// use zruntime::{
+    ///     LocalRuntime,
+    ///     net::{TcpListener, TcpStream},
+    /// };
+    ///
+    /// let runtime = LocalRuntime::new()?;
+    /// let listener = TcpListener::bind(&runtime, (Ipv4Addr::LOCALHOST, 0))?;
+    /// let address = listener.local_addr()?;
+    ///
+    /// let stream = TcpStream::connect_host(&runtime, ("localhost", address.port()));
+    /// assert_eq!(runtime.block_on(stream)?.peer_addr()?, address);
+    /// # Ok::<_, std::io::Error>(())
+    /// ```
+    pub async fn connect_host<H>(runtime: &Runtime<M>, host: H) -> io::Result<Self>
+    where
+        H: ToSocketAddrs + Send + 'static,
+    {
+        let mut last_error = None;
+        for address in resolve(host).await? {
+            match Self::connect(runtime, address).await {
+                Ok(stream) => return Ok(stream),
+                Err(error) => last_error = Some(error),
+            }
+        }
+
+        Err(last_error.unwrap_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "the host has no address")
+        }))
     }
 
     /// Creates a stream on `runtime` from a std stream.
@@ -627,6 +686,14 @@ where
     ) -> Poll<io::Result<usize>> {
         Pin::new(&mut &*self).poll_read(cx, buf)
     }
+
+    fn poll_read_vectored(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &mut [IoSliceMut<'_>],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut &*self).poll_read_vectored(cx, bufs)
+    }
 }
 
 impl<M> AsyncWrite for TcpStream<M>
@@ -639,6 +706,14 @@ where
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
         Pin::new(&mut &*self).poll_write(cx, buf)
+    }
+
+    fn poll_write_vectored(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &[IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut &*self).poll_write_vectored(cx, bufs)
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
@@ -661,11 +736,19 @@ where
     ) -> Poll<io::Result<usize>> {
         self.io.poll_read_with(cx, |mut stream| stream.read(buf))
     }
+
+    fn poll_read_vectored(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &mut [IoSliceMut<'_>],
+    ) -> Poll<io::Result<usize>> {
+        self.io
+            .poll_read_with(cx, |stream| vectored::read(stream, bufs))
+    }
 }
 
-// The vectored methods are left to the traits' defaults, which write the first buffer that is not
-// empty: std's vectored write sends without `MSG_NOSIGNAL`, which its plain one sends with on most
-// platforms. On Apple's, neither does, and the stream has `SO_NOSIGPIPE` set.
+// std's write sends with `MSG_NOSIGNAL` on most platforms. On Apple's it does not, and the stream
+// has `SO_NOSIGPIPE` set.
 impl<M> AsyncWrite for &TcpStream<M>
 where
     M: Mode,
@@ -676,6 +759,15 @@ where
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
         self.io.poll_write_with(cx, |mut stream| stream.write(buf))
+    }
+
+    fn poll_write_vectored(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &[IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        self.io
+            .poll_write_with(cx, |stream| vectored::write(stream, bufs))
     }
 
     fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {

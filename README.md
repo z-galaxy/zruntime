@@ -211,10 +211,11 @@ runtime.block_on(async {
 The [`net`] module has TCP and UDP sockets: `TcpListener`, `TcpStream` and `UdpSocket`. On unix,
 its `unix` module has `UnixListener`, `UnixStream` and `UnixDatagram`. They are like the sockets of
 `smol::net`, and work on both flavours of runtime. Streams implement `AsyncRead` and `AsyncWrite`
-from `futures-io`. Connecting never blocks the thread.
+from `futures-io`, and split into a half that reads and a half that writes, which two tasks can own.
+Connecting never blocks the thread.
 
-The TCP and UDP sockets take socket addresses, not host names. To look up a name without blocking
-the thread, run the lookup with [`unblock()`].
+The TCP and UDP sockets take socket addresses. `net::resolve` looks up the addresses of a host name
+without blocking the thread, and `TcpStream::connect_host` connects a stream to a host name.
 
 ## Other I/O sources
 
@@ -371,6 +372,9 @@ work there only on one that the host hands in, and the UDP socket not at all. WA
 unix-domain sockets and no child processes, so the `unix` and `process` features build nothing
 there.
 
+`net::resolve` blocks the thread on WASI until the lookup is done. On `wasm32-wasip2`, the host has
+to grant lookups, as `wasmtime run -S allow-ip-name-lookup` does. `wasm32-wasip1` has none.
+
 The [`fs`] module works on both previews as it does elsewhere, with these differences:
 
 * A path reaches only the directories that the host lends the program. With wasmtime,
@@ -445,8 +449,8 @@ To race a future against a timer, use [`Runtime::timeout`].
 * `broadcast`: the [`broadcast`] module. Implies `event`.
 * `unblock`: [`unblock()`] and [`Unblock`], except on WASI.
 * `fs`: the [`fs`] module.
-* `tcp`: `TcpListener` and `TcpStream` in the [`net`] module. Implies `runtime`.
-* `udp`: `UdpSocket` in the [`net`] module. Implies `runtime`.
+* `tcp`: `TcpListener` and `TcpStream` in the [`net`] module. Implies `runtime` and `unblock`.
+* `udp`: `UdpSocket` in the [`net`] module. Implies `runtime` and `unblock`.
 * `unix`: the `net::unix` module, on unix only. Implies `runtime`.
 * `process`: the [`process`] module, except on WASI. Implies `runtime` and `unblock`.
 * `signal`: the [`signal`] module, except on WASI. Implies `runtime`.

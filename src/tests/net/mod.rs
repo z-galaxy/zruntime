@@ -1,14 +1,17 @@
-//! Tests of the sockets of [`crate::net`], one module per family of them, and what the families'
-//! tests have in common.
+//! Tests of the sockets of [`crate::net`], one module per family of them, one of the lookup of host
+//! names, and what the families' tests have in common.
 //!
 //! Most of the tests run in both flavours of runtime, through [`in_both_modes`], since a socket
 //! means the same on either; the ones that only mean something in one — a stream that moves to
 //! another thread, which only a shared one may do — are written for that flavour alone. The
 //! helpers here build the situations several families' tests need: a delay that puts a call to
 //! sleep before the thing it waits for happens, a count of how often a call is polled while it
-//! waits, a loopback address to bind to, a port that refuses connections, and a listener that has
+//! waits, bytes to send, a vectored write of a buffer for each of them and a vectored read into
+//! several, a loopback address to bind to, a port that refuses connections, and a listener that has
 //! room for one connection only.
 
+#[cfg(any(feature = "tcp", all(feature = "unix", unix)))]
+use std::io::{IoSlice, IoSliceMut};
 #[cfg(any(feature = "tcp", feature = "udp"))]
 use std::net::{Ipv4Addr, SocketAddr};
 #[cfg(feature = "tcp")]
@@ -27,8 +30,13 @@ use std::{
     time::Duration,
 };
 
+#[cfg(any(feature = "tcp", all(feature = "unix", unix)))]
+use futures::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+
 use crate::{Mode, Runtime};
 
+#[cfg(any(feature = "tcp", feature = "udp"))]
+mod resolve;
 #[cfg(feature = "tcp")]
 mod tcp;
 #[cfg(feature = "udp")]
@@ -115,6 +123,37 @@ const DELAY: Duration = Duration::from_millis(50);
 #[cfg(any(feature = "tcp", all(feature = "unix", unix)))]
 fn pattern(len: usize) -> Vec<u8> {
     (0..len).map(|i| (i % 251) as u8).collect()
+}
+
+/// Writes `bytes` to `writer` with vectored writes, whose buffers hold one byte each.
+#[cfg(any(feature = "tcp", all(feature = "unix", unix)))]
+async fn write_a_byte_per_buffer<W>(writer: &mut W, bytes: &[u8])
+where
+    W: AsyncWrite + Unpin,
+{
+    let bufs: Vec<_> = bytes.chunks(1).map(IoSlice::new).collect();
+
+    let mut num_written = 0;
+    while num_written < bufs.len() {
+        let written = writer.write_vectored(&bufs[num_written..]).await.unwrap();
+        assert_ne!(written, 0);
+        num_written += written;
+    }
+}
+
+/// Asserts that one vectored read from `reader`, which has `hello` to read, takes all of it, into
+/// buffers that come after many empty ones.
+#[cfg(any(feature = "tcp", all(feature = "unix", unix)))]
+async fn a_vectored_read_takes_hello<R>(mut reader: R)
+where
+    R: AsyncRead + Unpin,
+{
+    let (mut first, mut second, mut third) = ([0; 2], [0; 0], [0; 3]);
+    let mut bufs: Vec<_> = (0..3000).map(|_| IoSliceMut::new(&mut [])).collect();
+    bufs.extend([&mut first[..], &mut second, &mut third].map(IoSliceMut::new));
+
+    assert_eq!(reader.read_vectored(&mut bufs).await.unwrap(), 5);
+    assert_eq!((&first, &third), (b"he", b"llo"));
 }
 
 /// A loopback TCP port that refuses every connection made to it.
