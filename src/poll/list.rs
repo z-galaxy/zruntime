@@ -1,11 +1,9 @@
 //! What a poller that takes its sources as a list on every wait keeps of what it was told.
 
-use std::{
-    collections::HashMap,
-    sync::{Mutex, MutexGuard, PoisonError},
-};
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use super::{Directions, RawSource};
+use crate::id_map::IdMap;
 
 /// The sources a poller watches in at least one direction, under the keys it reports them by, and
 /// how many it was handed in all.
@@ -20,7 +18,7 @@ impl List {
     pub(super) fn new() -> Self {
         Self {
             inner: Mutex::new(Listed {
-                watched: HashMap::new(),
+                watched: IdMap::default(),
                 added: 0,
             }),
         }
@@ -73,7 +71,7 @@ impl List {
 struct Listed {
     /// The sources watched in at least one direction: the descriptor of each, and those
     /// directions.
-    watched: HashMap<usize, (RawSource, Directions)>,
+    watched: IdMap<usize, (RawSource, Directions)>,
     /// How many sources were added and not yet deleted, watched or not.
     added: usize,
 }

@@ -47,7 +47,7 @@
 //! held, so that a limit can be set while the driving thread is in the middle of a wait.
 
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, HashSet},
     fmt,
     future::Future,
     io, mem,
@@ -59,6 +59,7 @@ use std::{
 
 use crate::{
     Interest, Local, Mode, coop,
+    id_map::IdMap,
     log::error,
     mode::sealed::Lock,
     poll::{self, Directions, Poller, RawSource},
@@ -86,7 +87,7 @@ where
     pub(crate) fn new(remote: Arc<Remote>) -> Self {
         Self {
             sources: Lock::new(Sources {
-                states: HashMap::new(),
+                states: IdMap::default(),
                 descriptors: HashSet::new(),
                 next_key: 0,
                 next_waiter: 0,
@@ -1082,7 +1083,7 @@ struct Sources<M>
 where
     M: Mode,
 {
-    states: HashMap<usize, SourceState<M>>,
+    states: IdMap<usize, SourceState<M>>,
     /// The descriptor of each source in `states`, which no other source may lend as well.
     descriptors: HashSet<RawSource>,
     next_key: usize,
@@ -1335,7 +1336,7 @@ struct Waiters {
     /// The waits for readiness alone, each under the id it took on its first poll: as many as
     /// there are [`Readiness`] futures waiting, each of which finds its own entry, or its
     /// absence, without a look at the others.
-    readiness: HashMap<u64, Waker>,
+    readiness: IdMap<u64, Waker>,
 }
 
 impl Waiters {
