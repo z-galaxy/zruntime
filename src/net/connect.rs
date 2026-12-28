@@ -41,7 +41,7 @@ where
     M: Mode,
 {
     let connection = loop {
-        match zocket::connect_nonblocking(address) {
+        match zocket::Connection::unix(address) {
             Ok(connection) => break connection,
             Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
                 runtime.sleep(BACKLOG_INTERVAL).await;
@@ -77,7 +77,7 @@ pub(super) async fn connect<M>(
 where
     M: Mode,
 {
-    let connection = zocket::connect_tcp_nonblocking(address)?;
+    let connection = zocket::Connection::tcp(address)?;
 
     let io = AsyncIo::from_nonblocking(runtime, connection.stream)?;
     if connection.under_way {

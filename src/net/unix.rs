@@ -539,12 +539,13 @@ where
     ///
     /// # Example
     ///
-    /// A file descriptor received along with the bytes, through the `recvmsg` of the zocket crate,
-    /// from a peer that sends it through the crate's `sendmsg`.
+    /// The client sends a file descriptor along with the bytes, and the server receives both. Both
+    /// sides wrap their streams in a `zocket::Socket`.
     ///
     /// ```
-    /// use std::{io::IoSlice, os::fd::AsFd};
+    /// use std::os::fd::AsFd;
     ///
+    /// use zocket::{Message, Socket};
     /// use zruntime::{LocalRuntime, net::unix::UnixStream};
     ///
     /// let runtime = LocalRuntime::new()?;
@@ -553,16 +554,21 @@ where
     ///
     /// runtime.block_on(async {
     ///     let fds = [pipe.as_fd()];
+    ///     let message = Message::new(b"ping").with_fds(&fds);
     ///     client
-    ///         .write_with(|stream| zocket::sendmsg(stream, &[IoSlice::new(b"ping")], &fds))
+    ///         .write_with(|stream| Socket::new(stream).send(&message))
     ///         .await?;
     ///
     ///     let mut bytes = [0; 4];
-    ///     let received = server
-    ///         .read_with(|stream| zocket::recvmsg(stream, &mut bytes))
+    ///     let (len, fds) = server
+    ///         .read_with(|stream| {
+    ///             let message = Socket::new(stream).recv(&mut bytes)?;
+    ///
+    ///             Ok((message.bytes().len(), message.into_fds()))
+    ///         })
     ///         .await?;
-    ///     assert_eq!(&bytes[..received.len], b"ping");
-    ///     assert_eq!(received.fds.len(), 1);
+    ///     assert_eq!(&bytes[..len], b"ping");
+    ///     assert_eq!(fds.len(), 1);
     ///     # Ok::<_, std::io::Error>(())
     /// })?;
     /// # Ok::<_, std::io::Error>(())
@@ -710,8 +716,8 @@ where
     }
 }
 
-// A write is zocket's `sendmsg`, which sends with `MSG_NOSIGNAL` where the platform has it, and
-// not std's `Write for &UnixStream`, which does so only from a release later than this crate's
+// A write is zocket's `Socket::send`, which sends with `MSG_NOSIGNAL` where the platform has it,
+// and not std's `Write for &UnixStream`, which does so only from a release later than this crate's
 // MSRV: a write to a peer that has gone must be an error and never a `SIGPIPE`.
 impl<M> AsyncWrite for &UnixStream<M>
 where
@@ -723,7 +729,7 @@ where
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
         self.io.poll_write_with(cx, |stream| {
-            zocket::sendmsg(stream, &[IoSlice::new(buf)], &[])
+            zocket::Socket::new(stream).send(&zocket::Message::new(buf))
         })
     }
 
@@ -1337,12 +1343,12 @@ where
     /// [`connect`](UnixDatagram::connect), or create it with [`pair`](UnixDatagram::pair).
     pub async fn send(&self, buf: &[u8]) -> io::Result<usize> {
         // Not std's `send`: that is a plain `write(2)`, which raises `SIGPIPE` on the BSDs and on
-        // Apple's platforms after a `shutdown` of the write half. zocket's `sendmsg` sends with
-        // `MSG_NOSIGNAL` where there is one, as a stream's writes do. `send_to` stays std's, which
-        // sends with that flag too, but not on Apple's platforms, where the socket has
+        // Apple's platforms after a `shutdown` of the write half. zocket's `Socket::send` sends
+        // with `MSG_NOSIGNAL` where there is one, as a stream's writes do. `send_to` stays std's,
+        // which sends with that flag too, but not on Apple's platforms, where the socket has
         // `SO_NOSIGPIPE` set.
         self.io
-            .write_with(|socket| zocket::sendmsg(socket, &[IoSlice::new(buf)], &[]))
+            .write_with(|socket| zocket::Socket::new(socket).send(&zocket::Message::new(buf)))
             .await
     }
 

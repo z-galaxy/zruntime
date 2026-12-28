@@ -1683,14 +1683,16 @@ in_both_modes! {
 }
 
 in_both_modes! {
-    /// An operation of the caller's runs on the std stream: here a `sendmsg` that passes a file
-    /// descriptor along with the bytes, and the `recvmsg` that receives it. The receive starts
-    /// before anything is sent, so it waits for the stream to be readable first.
+    /// Operations of the caller's pass a file descriptor over the std stream. The client sends it
+    /// along with bytes, through `write_with`. The server calls `read_with` first, so it has to
+    /// wait for the stream to become readable.
     fn operations_of_the_callers_pass_file_descriptors<M>() {
         use std::{
-            io::{IoSlice, PipeReader},
+            io::PipeReader,
             os::fd::{AsFd, OwnedFd},
         };
+
+        use zocket::{Message, Socket};
 
         let runtime = Runtime::<M>::new().unwrap();
         let (client, server) = UnixStream::pair(&runtime).unwrap();
@@ -1701,18 +1703,23 @@ in_both_modes! {
         let ((received, fds), sent) = runtime.block_on(async {
             let receiving = async {
                 let mut bytes = [0; 16];
-                let received = server
-                    .read_with(|stream| zocket::recvmsg(stream, &mut bytes))
+                let (len, fds) = server
+                    .read_with(|stream| {
+                        let message = Socket::new(stream).recv(&mut bytes)?;
+
+                        Ok((message.bytes().len(), message.into_fds()))
+                    })
                     .await
                     .unwrap();
 
-                (bytes[..received.len].to_vec(), received.fds)
+                (bytes[..len].to_vec(), fds)
             };
             let sending = async {
                 let fds = [pipe_reader.as_fd()];
+                let message = Message::new(b"ping").with_fds(&fds);
 
                 client
-                    .write_with(|stream| zocket::sendmsg(stream, &[IoSlice::new(b"ping")], &fds))
+                    .write_with(|stream| Socket::new(stream).send(&message))
                     .await
                     .unwrap()
             };
