@@ -26,7 +26,9 @@ use windows_sys::Win32::Networking::WinSock::{
     FIONBIO, SOCKET, SOCKET_ERROR, WSAGetLastError, ioctlsocket,
 };
 
-use crate::{Interest, Local, Mode, Readiness, Registration, Runtime, Source, coop, mode, reactor};
+use crate::{
+    Interest, Local, Mode, Readiness, Registration, Runtime, Source, coop, mode, reactor, vectored,
+};
 
 /// An async I/O handle: a source that the runtime watches for readiness. Like `smol::Async`.
 ///
@@ -583,7 +585,7 @@ where
         cx: &mut Context<'_>,
         bufs: &mut [IoSliceMut<'_>],
     ) -> Poll<io::Result<usize>> {
-        self.poll_read_with(cx, |mut io| io.read_vectored(bufs))
+        self.poll_read_with(cx, |io| vectored::read(io, bufs))
     }
 }
 
@@ -608,7 +610,7 @@ where
         cx: &mut Context<'_>,
         bufs: &[IoSlice<'_>],
     ) -> Poll<io::Result<usize>> {
-        self.poll_write_with(cx, |mut io| io.write_vectored(bufs))
+        self.poll_write_with(cx, |io| vectored::write(io, bufs))
     }
 
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {

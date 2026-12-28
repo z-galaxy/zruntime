@@ -335,6 +335,8 @@ src/
 │                 # Unblock adapter of a blocking I/O handle (io.rs), with no use of the runtime
 ├── unwind.rs     # [runtime, event, unblock features] Running somebody else's code, such as a waker
 │                 # or a destructor, so that a panic of it leaves nothing undone
+├── vectored.rs   # [runtime, fs features] The vectored reads and writes of std's handles, which
+│                 # pass over the empty buffers at their start
 └── tests/        # core.rs: Local + Shared, runtime feature; coop.rs: the I/O budget, runtime
                   # feature; event.rs: Event, event feature; broadcast.rs: the broadcast channel,
                   # broadcast feature; mpmc.rs: the MPMC channel, mpmc feature; lock/: the locks,
