@@ -224,7 +224,8 @@ cargo +nightly miri test --no-default-features --features lock,broadcast,mpmc,un
 cargo build --release --target wasm32-unknown-unknown --manifest-path ci/wasm/Cargo.toml
 node ci/wasm/run.mjs ci/wasm/target/wasm32-unknown-unknown/release/zruntime_wasm_check.wasm
 
-# Lint the builds for WASI, as CI does: with every feature on, and with each alone
+# Lint the builds for WASI, as CI does: with every feature on, and with each alone. CI also fails on
+# cargo's own warnings (`CARGO_BUILD_WARNINGS=deny`), such as that of an unused dependency
 cargo clippy --all-features --target wasm32-wasip1 -- -D warnings
 cargo clippy --all-features --target wasm32-wasip2 -- -D warnings
 cargo clippy --no-default-features --features tcp --target wasm32-wasip1 -- -D warnings

@@ -82,6 +82,8 @@ jobs:
     runs-on: ubuntu-latest
     env:
       RUSTFLAGS: -D warnings
+      # cargo's own warnings, such as that of an unused dependency.
+      CARGO_BUILD_WARNINGS: deny
       RUST_BACKTRACE: full
       RUST_LOG: trace
     steps:
@@ -115,6 +117,9 @@ jobs:
       # locks: the library alone, as that job builds it.
       - name: Catch common mistakes in the build for wasm32-unknown-unknown
         run: cargo --locked clippy --no-default-features --features lock,broadcast,mpmc --target wasm32-unknown-unknown
+      # The MSRV job checks this build too, but its cargo does not warn of an unused dependency.
+      - name: Catch common mistakes in the build of `unix` alone for Windows, where it builds nothing
+        run: cargo --locked clippy --no-default-features --features unix --target x86_64-pc-windows-gnu
 
   # rustup has no std for OpenBSD, DragonFly and Haiku, so the builds for them build one from
   # source, on nightly. They are checked rather than linted, because Clippy is wrong about the
@@ -231,6 +236,8 @@ jobs:
     needs: [fmt, clippy]
     env:
       RUSTFLAGS: -D warnings
+      # cargo's own warnings, such as that of an unused dependency.
+      CARGO_BUILD_WARNINGS: deny
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
@@ -248,7 +255,7 @@ jobs:
         run: |
           for target in wasm32-wasip1 wasm32-wasip2; do
             cargo --locked clippy --all-features --target $target
-            for feature in runtime event broadcast mpmc lock unblock fs tcp udp unix process signal helper; do
+            for feature in runtime event broadcast mpmc lock unblock fs tcp udp unix process signal helper tracing; do
               cargo --locked clippy --no-default-features --features $feature --target $target
             done
           done
