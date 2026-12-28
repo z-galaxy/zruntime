@@ -303,7 +303,7 @@ src/
 ├── mode.rs       # [runtime feature] The sealed `Mode` trait: what Local/Shared build state from
 ├── net/          # [tcp, udp, unix features] Async sockets, each built on `AsyncIo<T, M>`:
 │                 # connect.rs, the non-blocking connect; tcp.rs; udp.rs; unix.rs, the
-│                 # `net::unix` module (unix only)
+│                 # `net::unix` module (unix only); vectored.rs, the streams' vectored writes
 ├── process/      # [process feature, not on WASI] Async child processes: mod.rs, Command and
 │                 # Child, and the pool that the waits for children run on; stdio.rs, the pipes;
 │                 # exit/, the wait for a child's exit: kqueue.rs (Apple, the BSDs), pool.rs
@@ -355,6 +355,10 @@ would stall any other test that ran beside it, so no other test goes in that fil
 whose handling is set for the process as a whole, and so would reach the unit tests, some of which
 spawn children whose exits send `SIGCHLD`. Its own tests run side by side, so each sends signals
 that no other test of the file sends or listens for, and only while it listens for them.
+`tests/sigpipe.rs` is a binary of its own as well [tcp and unix features, on unix]. Its tests give
+`SIGPIPE` its default handling back, which ends the process, so a write that raises the signal ends
+them. The unit tests cannot tell such a write from one that only fails with `BrokenPipe`: the Rust
+runtime that starts a test binary has the signal ignored.
 
 ### Key Design Patterns
 
@@ -671,7 +675,9 @@ stream, whose registration holds both directions again while the other goes hold
 takes no lock either, and give the halves back in a `ReuniteError` where they are of two different
 streams, or of two runtimes, whose keys can be the same. Dropping the write half shuts nothing
 down, unlike tokio's, and closing it shuts down the socket's write half, as closing the stream
-does.
+does. On unix, a vectored write of a stream hands up to 1024 buffers to one call of zocket's
+`sendmsg` (`net/vectored.rs`). std's `write_vectored` does not do there: the one of the MSRV sends
+without `MSG_NOSIGNAL`.
 
 **Signals (the `signal` feature)**: what handles a signal is set for the process as a whole, so one
 registry serves every runtime and every listener: `REGISTRY` in `src/signal/mod.rs`, a `Mutex` of

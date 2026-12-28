@@ -10,12 +10,13 @@
 //! which is waited for and then fails reports why. Then come the tests of the mode the sockets are
 //! in: that the stream a listener accepts, and the sockets made from std's, never block the
 //! thread, and those of a stream handed back to std, which is the same connection, in the same
-//! mode, and watched by nobody. Closing and shutting down follow, closing twice included, then the
-//! ways of sharing a stream, and then what a call that has to wait does: a write waits for room
-//! and a read for bytes, without spinning, and giving up an `accept` loses no connection. After
-//! them come the tests of `incoming`, `peek` and the socket options, of a shared runtime's sockets
-//! crossing threads, serving tasks and having several of them wait at once, and last, of the
-//! runtime that the sockets hand out, and of their `Debug`, descriptors and auto traits.
+//! mode, and watched by nobody. Closing and shutting down follow, closing twice included, then
+//! vectored writes, the ways of sharing a stream, and what a call that has to wait does: a write
+//! waits for room and a read for bytes, without spinning, and giving up an `accept` loses no
+//! connection. After them come the tests of `incoming`, `peek` and the socket options, of a shared
+//! runtime's sockets crossing threads, serving tasks and having several of them wait at once, and
+//! last, of the runtime that the sockets hand out, and of their `Debug`, descriptors and auto
+//! traits.
 
 #[cfg(unix)]
 use std::os::fd::AsRawFd;
@@ -24,7 +25,7 @@ use std::os::windows::io::AsRawSocket;
 use std::{
     cell::Cell,
     future::poll_fn,
-    io::{self, Read, Write},
+    io::{self, IoSlice, Read, Write},
     net::Shutdown,
     pin::{Pin, pin},
     sync::Arc,
@@ -42,7 +43,10 @@ use ntest::timeout;
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 use super::listener_with_room_for_one;
-use super::{DELAY, RefusedPort, after, counting_polls, in_both_modes, loopback, pattern};
+use super::{
+    DELAY, RefusedPort, after, counting_polls, in_both_modes, loopback, pattern,
+    write_a_byte_per_buffer,
+};
 use crate::{
     Local, Mode, Runtime, Shared, SharedRuntime,
     net::{Incoming, TcpListener, TcpStream},
@@ -468,6 +472,64 @@ in_both_modes! {
             let mut received = Vec::new();
             server.read_to_end(&mut received).await.unwrap();
             assert_eq!(received, b"last words");
+        });
+    }
+}
+
+in_both_modes! {
+    /// A vectored write sends the bytes of all its buffers at once, through the stream and a
+    /// reference to it.
+    fn a_vectored_write_sends_every_buffer<M>() {
+        let runtime = Runtime::<M>::new().unwrap();
+        let bufs = [IoSlice::new(b"he"), IoSlice::new(b""), IoSlice::new(b"llo")];
+
+        runtime.block_on(async {
+            let (mut client, mut server) = connected(&runtime).await;
+
+            assert_eq!(client.write_vectored(&bufs).await.unwrap(), 5);
+            assert_eq!((&client).write_vectored(&bufs).await.unwrap(), 5);
+
+            let mut received = [0; 10];
+            server.read_exact(&mut received).await.unwrap();
+            assert_eq!(&received, b"hellohello");
+        });
+    }
+}
+
+in_both_modes! {
+    /// A vectored write of more buffers than the system takes in one call sends the bytes of the
+    /// first of them, rather than fail.
+    fn a_vectored_write_takes_any_number_of_buffers<M>() {
+        let runtime = Runtime::<M>::new().unwrap();
+        let bytes = pattern(3000);
+
+        runtime.block_on(async {
+            let (mut client, mut server) = connected(&runtime).await;
+
+            write_a_byte_per_buffer(&mut client, &bytes).await;
+
+            let mut received = vec![0; bytes.len()];
+            server.read_exact(&mut received).await.unwrap();
+            assert_eq!(received, bytes);
+        });
+    }
+}
+
+in_both_modes! {
+    /// A vectored write sends the bytes that come after any number of empty buffers.
+    fn a_vectored_write_passes_over_empty_buffers<M>() {
+        let runtime = Runtime::<M>::new().unwrap();
+
+        runtime.block_on(async {
+            let (mut client, mut server) = connected(&runtime).await;
+
+            let mut bufs = vec![IoSlice::new(b""); 3000];
+            bufs.push(IoSlice::new(b"hello"));
+            assert_eq!(client.write_vectored(&bufs).await.unwrap(), 5);
+
+            let mut received = [0; 5];
+            server.read_exact(&mut received).await.unwrap();
+            assert_eq!(&received, b"hello");
         });
     }
 }

@@ -99,11 +99,12 @@ futures-io = { version = "0.3.34", optional = true }
 tracing = { version = "0.1.44", default-features = false, features = ["std"], optional = true }
 
 # Connects the TCP streams of the `net` module and the streams of the `net::unix` module without
-# blocking, and writes to the sockets of `net::unix` with `MSG_NOSIGNAL`, where the platform has it.
-# Left out on `wasm32-wasip1`, which cannot create a socket and which zocket builds nothing for. A
-# feature can still name it as `dep:zocket`; on that target it then pulls in nothing. On Windows and
-# WASI's preview 2, the `unix` feature alone pulls it in unused: the `tcp` feature needs it there,
-# and a feature cannot name a dependency for some platforms alone.
+# blocking. On unix, it also makes the writes to the sockets of `net::unix` and the vectored writes
+# to the TCP streams, with `MSG_NOSIGNAL` where the platform has it. Left out on `wasm32-wasip1`,
+# which cannot create a socket and which zocket builds nothing for. A feature can still name it as
+# `dep:zocket`; on that target it then pulls in nothing. On Windows and WASI's preview 2, the `unix`
+# feature alone pulls it in unused: the `tcp` feature needs it there, and a feature cannot name a
+# dependency for some platforms alone.
 [target.'cfg(not(all(target_os = "wasi", target_env = "p1")))'.dependencies]
 zocket = { version = "0.2.1", optional = true }
 

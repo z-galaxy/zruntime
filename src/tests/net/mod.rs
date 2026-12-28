@@ -6,9 +6,11 @@
 //! another thread, which only a shared one may do — are written for that flavour alone. The
 //! helpers here build the situations several families' tests need: a delay that puts a call to
 //! sleep before the thing it waits for happens, a count of how often a call is polled while it
-//! waits, a loopback address to bind to, a port that refuses connections, and a listener that has
-//! room for one connection only.
+//! waits, bytes to send and a vectored write of a buffer for each of them, a loopback address to
+//! bind to, a port that refuses connections, and a listener that has room for one connection only.
 
+#[cfg(any(feature = "tcp", all(feature = "unix", unix)))]
+use std::io::IoSlice;
 #[cfg(any(feature = "tcp", feature = "udp"))]
 use std::net::{Ipv4Addr, SocketAddr};
 #[cfg(feature = "tcp")]
@@ -26,6 +28,9 @@ use std::{
     future::{Future, poll_fn},
     time::Duration,
 };
+
+#[cfg(any(feature = "tcp", all(feature = "unix", unix)))]
+use futures::{AsyncWrite, AsyncWriteExt};
 
 use crate::{Mode, Runtime};
 
@@ -115,6 +120,22 @@ const DELAY: Duration = Duration::from_millis(50);
 #[cfg(any(feature = "tcp", all(feature = "unix", unix)))]
 fn pattern(len: usize) -> Vec<u8> {
     (0..len).map(|i| (i % 251) as u8).collect()
+}
+
+/// Writes `bytes` to `writer` with vectored writes, whose buffers hold one byte each.
+#[cfg(any(feature = "tcp", all(feature = "unix", unix)))]
+async fn write_a_byte_per_buffer<W>(writer: &mut W, bytes: &[u8])
+where
+    W: AsyncWrite + Unpin,
+{
+    let bufs: Vec<_> = bytes.chunks(1).map(IoSlice::new).collect();
+
+    let mut num_written = 0;
+    while num_written < bufs.len() {
+        let written = writer.write_vectored(&bufs[num_written..]).await.unwrap();
+        assert_ne!(written, 0);
+        num_written += written;
+    }
 }
 
 /// A loopback TCP port that refuses every connection made to it.

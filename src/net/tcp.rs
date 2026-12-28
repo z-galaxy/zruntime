@@ -7,7 +7,7 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, RawFd};
 use std::os::windows::io::{AsRawSocket, AsSocket, BorrowedSocket, RawSocket};
 use std::{
     fmt,
-    io::{self, Read, Write},
+    io::{self, IoSlice, Read, Write},
     net::{Shutdown, SocketAddr},
     pin::Pin,
     sync::atomic::{AtomicBool, Ordering},
@@ -17,7 +17,7 @@ use std::{
 use futures_core::Stream;
 use futures_io::{AsyncRead, AsyncWrite};
 
-use super::set_nosigpipe;
+use super::{set_nosigpipe, vectored};
 use crate::{AsyncIo, Local, Mode, Runtime};
 
 /// A TCP socket server, listening for connections.
@@ -641,6 +641,14 @@ where
         Pin::new(&mut &*self).poll_write(cx, buf)
     }
 
+    fn poll_write_vectored(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &[IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut &*self).poll_write_vectored(cx, bufs)
+    }
+
     fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         Pin::new(&mut &*self).poll_flush(cx)
     }
@@ -663,9 +671,8 @@ where
     }
 }
 
-// The vectored methods are left to the traits' defaults, which write the first buffer that is not
-// empty: std's vectored write sends without `MSG_NOSIGNAL`, which its plain one sends with on most
-// platforms. On Apple's, neither does, and the stream has `SO_NOSIGPIPE` set.
+// std's write sends with `MSG_NOSIGNAL` on most platforms. On Apple's it does not, and the stream
+// has `SO_NOSIGPIPE` set.
 impl<M> AsyncWrite for &TcpStream<M>
 where
     M: Mode,
@@ -676,6 +683,15 @@ where
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
         self.io.poll_write_with(cx, |mut stream| stream.write(buf))
+    }
+
+    fn poll_write_vectored(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &[IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        self.io
+            .poll_write_with(cx, |stream| vectored::write(stream, bufs))
     }
 
     fn poll_flush(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<io::Result<()>> {
