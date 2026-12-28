@@ -107,7 +107,7 @@ tracing = { version = "0.1.44", default-features = false, features = ["std"], op
 # feature alone pulls it in unused: the `tcp` feature needs it there, and a feature cannot name a
 # dependency for some platforms alone. An import in `src/lib.rs` keeps cargo from warning of that.
 [target.'cfg(not(all(target_os = "wasi", target_env = "p1")))'.dependencies]
-zocket = { version = "0.2.1", optional = true }
+zocket = { version = "0.3.0", optional = true }
 
 # The calls that the runtime makes to the OS on unix and on WASI.
 [target.'cfg(any(unix, target_os = "wasi"))'.dependencies]
