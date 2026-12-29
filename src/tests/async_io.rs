@@ -1786,7 +1786,7 @@ fn pattern(len: usize) -> Vec<u8> {
 /// a short write goes out at once rather than wait for the acknowledgement of the one before it.
 ///
 /// Both are in blocking mode, as std makes them.
-fn tcp_pair() -> (TcpStream, TcpStream) {
+pub(super) fn tcp_pair() -> (TcpStream, TcpStream) {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let far = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let near = loop {

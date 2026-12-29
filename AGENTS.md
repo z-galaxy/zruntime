@@ -439,10 +439,13 @@ without arranging a wake is not polled again, however busy the runtime.
 the free `block_on`) a seat: only one thread at a time runs its scheduler and reactor. A thread
 that calls `block_on` takes the seat for as long as the call lasts; when no thread is running
 `block_on` on the runtime, a helper thread takes the seat instead, so that spawned tasks, timers
-and registered I/O still make progress. The helper parks as soon as a thread calls `block_on` to
-take the seat back, and puts itself down once it finds nothing left to run, watch or time. A
-`Runtime::new()` runtime never has a seat or a helper: it runs only while some thread is running
-`block_on` on it. On WASI no helper is ever started, so a runtime with a seat runs that way too.
+and registered I/O still make progress. If a thread calls `block_on`, the helper gives the seat up
+and parks. It does so after the wait on the reactor that ends its round, which the call breaks, and
+not before that wait: `block_on` starts with a batch of its own, and the reactor has to have its
+turn between two batches. The helper puts itself down once it finds nothing left to run, watch or
+time. A `Runtime::new()` runtime never has a seat or a helper: it runs only while some thread is
+running `block_on` on it. On WASI no helper is ever started, so a runtime with a seat runs that way
+too.
 
 **Parallelism through several runtimes**: a runtime's scheduler and reactor are only ever run by
 one thread at a time, so all of its tasks share one core, and that stays so: several threads
