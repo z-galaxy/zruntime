@@ -1,4 +1,5 @@
-//! The budget of I/O operations that one poll may complete before the next one yields.
+//! The budget of I/O operations that one poll may complete before the next one yields, and the
+//! yield that a task asks for itself.
 //!
 //! The scheduler is fair between tasks only as long as each task's poll returns. An operation
 //! that is always ready, such as a read from a socket that already holds the bytes, never makes a
@@ -12,6 +13,12 @@
 //! however many futures of the task ask and however often, which puts the task at the back of the
 //! ready queue, behind the tasks that were there already. The poll that follows starts with a full
 //! budget again.
+//!
+//! The scheduler polls the ready tasks a batch at a time, and the reactor has its turn between two
+//! batches. A batch takes in the tasks that its own polls wake, but not once a task has yielded: it
+//! ends with the tasks that it has in hand then (see [`take_yielded`]). So the reactor has its turn
+//! before the task that yielded goes on, also where no other task is ready. `yield_now` lets a task
+//! yield that same way where it is not I/O that keeps it busy.
 //!
 //! The budget is kept per thread, not per task: a poll runs on one thread from its start to its
 //! end, and the operations it completes find the budget without being handed it. A thread that is
@@ -39,12 +46,12 @@
 //! was handed to. Anything that let the executor's operations through after a while would let the
 //! combinator's through too, and with them as many operations as the task has futures.
 
-#[cfg(feature = "runtime")]
-use std::pin::Pin;
 use std::{
     cell::Cell,
     task::{Context, Poll},
 };
+#[cfg(feature = "runtime")]
+use std::{future::poll_fn, mem, pin::Pin};
 
 /// Runs `future` free of the budget of I/O operations that a runtime gives each poll of a task.
 ///
@@ -124,6 +131,60 @@ where
     }
 }
 
+/// Gives the other tasks, and the timers and I/O of the runtime, their turn before the calling task
+/// goes on.
+///
+/// A task keeps the thread until its poll returns. So a task that spends a long time computing
+/// holds up every other task, and the runtime does not look at its timers and I/O. Such a task can
+/// await this between two parts of its work.
+///
+/// The calling task goes on once the tasks that were ready have had their turn, the runtime has
+/// looked at its timers and I/O, and the tasks that it woke for these have had their turn as well.
+///
+/// The future passed to `block_on` can await this too. If that call runs the runtime, the runtime
+/// looks at its timers and I/O before the future goes on. But if many tasks are ready, the future
+/// goes on before all of them have had their turn. With the `helper` feature, another thread may
+/// run the runtime while the call waits for its turn. The future then goes on at once.
+///
+/// Nothing else has its turn before the poll of the calling task returns. Some futures that run
+/// others side by side, such as that of `for_each_concurrent` from the `futures` crate, may poll
+/// one that awaits this again within the same poll of the task. That one then goes on before
+/// anything else has had its turn.
+///
+/// Under an executor of another crate, what has its turn is up to that executor.
+///
+/// # Example
+///
+/// ```
+/// use zruntime::LocalRuntime;
+///
+/// let runtime = LocalRuntime::new()?;
+/// let numbers: Vec<u64> = (0..100_000).collect();
+///
+/// let sum = runtime.block_on(async {
+///     let mut sum = 0;
+///     for chunk in numbers.chunks(1000) {
+///         sum += chunk.iter().sum::<u64>();
+///         // The other tasks have their turn after each chunk.
+///         zruntime::yield_now().await;
+///     }
+///
+///     sum
+/// });
+///
+/// assert_eq!(sum, 4_999_950_000);
+/// # Ok::<(), std::io::Error>(())
+/// ```
+#[cfg(feature = "runtime")]
+pub async fn yield_now() {
+    // The reactor has its turn before the task is polled again.
+    YIELDED.set(true);
+    queue_again().await;
+    // The tasks that the reactor woke are in the queue behind this one, so this one goes behind
+    // them once more.
+    queue_again().await;
+}
+
 /// Runs `poll`, which polls a future on behalf of a runtime, with a full budget, and puts back the
 /// budget the thread had when it returns.
 ///
@@ -148,6 +209,7 @@ pub(crate) fn poll_proceed(cx: &mut Context<'_>) -> Poll<()> {
     if LEFT.get() != Some(0) {
         return Poll::Ready(());
     }
+    YIELDED.set(true);
     // Woken rather than left to wait for something: nothing else will wake the task, which is
     // ready to go on as soon as the others have had their turn.
     cx.waker().wake_by_ref();
@@ -166,6 +228,28 @@ pub(crate) fn spend() {
     // Saturating rather than checked: a budget that is spent stays spent, however an operation came
     // to complete without having asked [`poll_proceed`] first.
     LEFT.set(Some(left.saturating_sub(1)));
+}
+
+/// Whether a task yielded on this thread since the last time this was asked.
+#[cfg(feature = "runtime")]
+pub(crate) fn take_yielded() -> bool {
+    YIELDED.take()
+}
+
+/// Puts the calling task at the back of the queue of its executor.
+#[cfg(feature = "runtime")]
+async fn queue_again() {
+    let mut queued = false;
+
+    poll_fn(|cx| {
+        if mem::replace(&mut queued, true) {
+            return Poll::Ready(());
+        }
+        cx.waker().wake_by_ref();
+
+        Poll::Pending
+    })
+    .await
 }
 
 /// How many I/O operations one poll may complete before the next one yields.
@@ -248,4 +332,8 @@ thread_local! {
     /// so that it can always be reached: a thread whose locals are being destroyed can run a
     /// `block_on` from the destructor of one of them, and that is budgeted like any other.
     static LEFT: Cell<Option<u8>> = const { Cell::new(None) };
+
+    /// Whether a task yielded on this thread, or the future passed to `block_on` did, since the
+    /// scheduler last asked. It has no destructor, as [`LEFT`] has none.
+    static YIELDED: Cell<bool> = const { Cell::new(false) };
 }

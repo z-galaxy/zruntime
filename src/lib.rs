@@ -104,7 +104,7 @@ use std::{
 #[cfg(feature = "runtime")]
 pub use async_io::AsyncIo;
 #[cfg(feature = "runtime")]
-pub use coop::unconstrained;
+pub use coop::{unconstrained, yield_now};
 #[cfg(feature = "event")]
 pub use event::{Event, EventListener};
 #[cfg(feature = "runtime")]

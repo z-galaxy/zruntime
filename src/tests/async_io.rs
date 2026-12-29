@@ -57,7 +57,7 @@ use futures::{
 };
 use ntest::timeout;
 
-use super::{assert_handle_on, duplicate, or, yield_now};
+use super::{assert_handle_on, core::next_look_at_timers, duplicate, or, yield_now};
 use crate::{
     AsyncIo, Local, LocalRuntime, Mode, Readiness, Runtime, Shared, SharedRuntime, coop,
     unconstrained,
@@ -422,6 +422,39 @@ in_both_modes! {
             // Nothing took the byte, so the source is still ready.
             reader.readable().await.unwrap();
         });
+    }
+}
+
+in_both_modes! {
+    /// A task that yields goes behind a task whose I/O is ready by then. The runtime looks at its
+    /// I/O first, though no task was ready as the other yielded.
+    fn a_task_that_yields_goes_behind_one_whose_io_is_ready<M, P>() {
+        let runtime = Runtime::<M>::new().unwrap();
+        let (near, mut far) = tcp_pair();
+        let near = P::new(AsyncIo::new(&runtime, near).unwrap());
+        let found = Arc::new(AtomicBool::new(false));
+        let reader = runtime.spawn("a reader", {
+            let (near, found) = (near.clone(), found.clone());
+            async move {
+                near.readable().await.unwrap();
+                found.store(true, Ordering::SeqCst);
+            }
+        });
+        let yielder = runtime.spawn("a task that yields", async move {
+            // The reader waits by now, as it was spawned first.
+            far.write_all(b"!").unwrap();
+            // The byte can take a moment to get there.
+            while near.get_ref().peek(&mut [0]).is_err() {
+                thread::yield_now();
+            }
+            assert!(!found.load(Ordering::SeqCst));
+            crate::yield_now().await;
+
+            found.load(Ordering::SeqCst)
+        });
+
+        assert!(runtime.block_on(yielder).unwrap());
+        runtime.block_on(reader).unwrap();
     }
 }
 
@@ -891,6 +924,36 @@ in_both_modes! {
         });
 
         assert_eq!(seen.load(Ordering::SeqCst), BUDGET);
+        assert_eq!(reads.load(Ordering::SeqCst), READS);
+    }
+}
+
+in_both_modes! {
+    /// The runtime looks at its timers and I/O each time that the budget makes a task yield, though
+    /// no other task is ready, rather than once that task has been through a whole batch of polls.
+    fn a_task_that_yields_for_its_budget_lets_the_runtime_look_at_its_timers<M>() {
+        let runtime = Runtime::<M>::new().unwrap();
+        let (near, _far) = tcp_pair_holding(READS);
+        let near = AsyncIo::new(&runtime, near).unwrap();
+        let reads = Arc::new(AtomicUsize::new(0));
+        let reader = {
+            let reads = reads.clone();
+            runtime.spawn("a reader", async move {
+                for _ in 0..READS {
+                    near.read_with(|mut stream| stream.read(&mut [0])).await.unwrap();
+                    reads.fetch_add(1, Ordering::SeqCst);
+                }
+            })
+        };
+
+        let seen = runtime.block_on(async {
+            next_look_at_timers(&runtime).await;
+
+            reads.load(Ordering::SeqCst)
+        });
+
+        assert_eq!(seen, BUDGET);
+        runtime.block_on(reader).unwrap();
         assert_eq!(reads.load(Ordering::SeqCst), READS);
     }
 }
@@ -1786,7 +1849,7 @@ fn pattern(len: usize) -> Vec<u8> {
 /// a short write goes out at once rather than wait for the acknowledgement of the one before it.
 ///
 /// Both are in blocking mode, as std makes them.
-fn tcp_pair() -> (TcpStream, TcpStream) {
+pub(super) fn tcp_pair() -> (TcpStream, TcpStream) {
     let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
     let far = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
     let near = loop {

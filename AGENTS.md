@@ -293,9 +293,9 @@ a new one goes in the list of its job.
 src/
 ├── lib.rs        # Public API: Runtime, LocalRuntime, SharedRuntime, Registration, Readiness,
 │                 # Interest, AsyncIo, Source, Task, Sleep, Timeout, TimedOut, Interval,
-│                 # MissedTickBehavior, and the free spawn, spawn_local and unconstrained
-│                 # (runtime feature), Event, EventListener (event feature), and the free
-│                 # block_on (helper feature)
+│                 # MissedTickBehavior, and the free spawn, spawn_local, yield_now and
+│                 # unconstrained (runtime feature), Event, EventListener (event feature), and the
+│                 # free block_on (helper feature)
 ├── async_io.rs   # [runtime feature] AsyncIo<T, M>: the async handle of any source the reactor
 │                 # can watch
 ├── event/        # [event feature] Event/EventListener: a notification that the tasks of one
@@ -341,7 +341,7 @@ src/
 │                 # before a wait where the runtime busy-polls (BusyPoll)
 ├── coop.rs       # [runtime, fs features] The budget of I/O operations one poll may complete
 │                 # before the next yields, kept in a thread-local, and unconstrained, which lifts
-│                 # it; fs spends it with no runtime
+│                 # it; fs spends it with no runtime; yield_now, the yield a task asks for itself
 ├── time.rs       # [runtime feature] The timers a runtime hands out: Sleep, Timeout and Interval
 ├── poll/         # [runtime feature] The OS pollers: epoll.rs (Linux, Android), kqueue.rs (the
 │                 # BSDs), select.rs (Apple), generic.rs (poll(2), any other unix, and WASI),
@@ -439,10 +439,13 @@ without arranging a wake is not polled again, however busy the runtime.
 the free `block_on`) a seat: only one thread at a time runs its scheduler and reactor. A thread
 that calls `block_on` takes the seat for as long as the call lasts; when no thread is running
 `block_on` on the runtime, a helper thread takes the seat instead, so that spawned tasks, timers
-and registered I/O still make progress. The helper parks as soon as a thread calls `block_on` to
-take the seat back, and puts itself down once it finds nothing left to run, watch or time. A
-`Runtime::new()` runtime never has a seat or a helper: it runs only while some thread is running
-`block_on` on it. On WASI no helper is ever started, so a runtime with a seat runs that way too.
+and registered I/O still make progress. If a thread calls `block_on`, the helper gives the seat up
+and parks. It does so after the wait on the reactor that ends its round, which the call breaks, and
+not before that wait: `block_on` starts with a batch of its own, and the reactor has to have its
+turn between two batches. The helper puts itself down once it finds nothing left to run, watch or
+time. A `Runtime::new()` runtime never has a seat or a helper: it runs only while some thread is
+running `block_on` on it. On WASI no helper is ever started, so a runtime with a seat runs that way
+too.
 
 **Parallelism through several runtimes**: a runtime's scheduler and reactor are only ever run by
 one thread at a time, so all of its tasks share one core, and that stays so: several threads
@@ -596,10 +599,11 @@ nothing; `poll_io` hands it back like any other result. The other sockets, the t
 and, on unix, the pipes to a child go through the first two. `readable`, `writable` and
 `Registration::ready` spend nothing, nor do the waits for a child's exit that use them, nor do the
 pipes on Windows, which are an `Unblock`. A yield puts the task at the back of the ready queue,
-behind the tasks queued before it, but the reactor is waited on only at the end of a batch
-(`Core::round`), and `Scheduler::run_batch` takes a task its own polls woke again within the same
-batch: a task alone in the queue runs up to `BATCH` times `BUDGET` operations before the reactor has
-its turn.
+behind the tasks queued before it. The reactor has its turn before the task goes on as well. It is
+waited on only at the end of a batch (`Core::round`), and `Scheduler::run_batch` takes a task its
+own polls woke again within the same batch. So `poll_proceed` notes in the `YIELDED` thread-local
+that a task yielded, and the batch then ends with the tasks in hand (`coop::take_yielded`). The
+future passed to `block_on` raises it as well, so each batch lowers it before its first poll.
 
 The budget is per thread, not per task: a poll runs on one thread from its start to its end, so an
 operation finds it without being handed it, and a thread inside no poll by a runtime of this crate
@@ -640,13 +644,24 @@ the documentation of `Registration::poll_io` and of the `fs` module, in the READ
 sections and here, so a change to `BUDGET` is a change in each.
 
 `coop.rs` is also built for `fs` without the runtime (`any(feature = "runtime", feature = "fs")`).
-That does not break "must not reach into the runtime": the module is a thread-local and four
-functions (`budgeted`, `unconstrained`, `poll_proceed` and `spend`), and names no type of the
-runtime, its scheduler or its reactor. `poll_proceed` and `spend`, the two that `fs` calls, are
-built for either feature; `budgeted`, `unconstrained`, `Restore` and `BUDGET`, which set a budget or
-lift it, for `runtime` alone. With no runtime nothing sets `LEFT`, so it is `None` on every thread,
+That does not break "must not reach into the runtime": the module keeps its state in thread-locals,
+and names no type of the runtime, its scheduler or its reactor. `poll_proceed` and `spend`, which
+`fs` calls, are built for either feature. The rest, such as what sets a budget or lifts it, is built
+for `runtime` alone. With no runtime nothing sets `LEFT`, so it is `None` on every thread,
 `poll_proceed` always proceeds and `spend` does nothing: every `fs` operation runs, whatever
 executor polls it.
+
+**Yielding**: `yield_now` (`coop.rs`) is for a task that something other than I/O keeps busy. It
+sends the task through the ready queue twice. The first time, it raises `YIELDED`, as `poll_proceed`
+does. So the batch ends with the tasks in hand, and the reactor has its turn, in a wait that does
+not sleep. The tasks that this wait woke are then behind the yielding one in the queue. The second
+time puts it behind them, and raises nothing. The task is woken at once both times, rather than once
+the reactor had its turn. So the future gets done under any executor. A blocking one that a task
+runs, such as `futures::executor::block_on`, keeps the reactor from its turn. It would never get a
+future done that waits for that turn. The future passed to `block_on` is not in the ready queue. It
+goes on after two batches, though more tasks may be ready. With `helper`, only a call that is in the
+seat runs batches. A call that waits for the seat polls its future as soon as that is woken
+(`driver::drive`), so there the future goes on at once.
 
 **Cooperative cancellation**: dropping a `Task` cancels it; `Task::detach` lets it run to
 completion unobserved; `Task::is_finished` tells, without polling it, whether it has ended.
@@ -777,7 +792,7 @@ which such a panic then drops, giving back what it took over.
 - `src/scheduler/mod.rs`: Task storage and polling
 - `src/coop.rs`: [runtime, fs features] The budget of I/O operations one poll may complete before
   the next yields, which the scheduler and the `block_on`s set, `poll_io`, `AsyncIo` and the `fs`
-  module spend, and `unconstrained` lifts
+  module spend, and `unconstrained` lifts, and `yield_now`, the yield that a task asks for itself
 - `src/time.rs`: The timers a runtime hands out, each built on a deadline its reactor keeps
 - `src/event/`: `Event`/`EventListener` for the tasks of one thread (`mod.rs`), and the queue of
   listeners in a slab that both flavours of it keep (`list.rs`)

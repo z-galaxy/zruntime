@@ -161,16 +161,19 @@ task, and the reactor, for as long as the loop lasts. So a runtime gives every p
 I/O operations, and each operation that completes spends one. Once the budget is gone, the next
 operation, and every one after it in that poll, wakes its own task and returns `Pending` instead of
 running. That puts the task at the back of the queue: the tasks that were woken before it have
-their turn then, and the reactor has its own once the batch of polls the task is in is over. The
-task's next poll starts with a full budget. The future passed to [`Runtime::block_on`] or to the
-free [`block_on`] has the same budget, because the tasks run only between its polls.
+their turn then, and so has the reactor. The task's next poll starts with a full budget. The future
+passed to [`Runtime::block_on`] or to the free [`block_on`] has the same budget, because the tasks
+run only between its polls.
 
 The sockets of the [`net`] module, [`AsyncIo`], [`Registration::poll_io`], the operations of the
 [`fs`] module and, on unix, the pipes to a child process spend the budget. Only an operation that
 completes counts: one that fails with `WouldBlock` spends nothing, and neither does waiting for
-readiness alone. The budget is for I/O alone, so a task that computes, or blocks, still holds the
-thread until its poll returns. A thread that is inside no poll by a runtime of this crate has no
-budget: a future polled there by another executor, or by plain code, never yields for it.
+readiness alone. A thread that is inside no poll by a runtime of this crate has no budget: a future
+polled there by another executor, or by plain code, never yields for it.
+
+The budget is for I/O alone, so a task that computes, or blocks, still holds the thread until its
+poll returns. A task that spends a long time computing can await [`yield_now`] between two parts of
+its work. The other tasks and the reactor have their turn then.
 
 The budget belongs to the thread, not to the future, so a future that another executor polls
 inside a task shares what is left of the task's budget. An executor that blocks the thread until its
@@ -488,6 +491,7 @@ default. It was split into a separate project so non-zbus users can use it too.
 [`SharedRuntime::current`]:
     https://docs.rs/zruntime/latest/zruntime/struct.Runtime.html#method.current
 [`block_on`]: https://docs.rs/zruntime/latest/zruntime/fn.block_on.html
+[`yield_now`]: https://docs.rs/zruntime/latest/zruntime/fn.yield_now.html
 [`unconstrained`]: https://docs.rs/zruntime/latest/zruntime/fn.unconstrained.html
 [`Runtime::spawn`]: https://docs.rs/zruntime/latest/zruntime/struct.Runtime.html#method.spawn
 [`spawn`]: https://docs.rs/zruntime/latest/zruntime/fn.spawn.html

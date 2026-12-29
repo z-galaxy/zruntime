@@ -363,9 +363,7 @@ impl Seat {
     }
 
     /// How many threads are down as waiting for the seat.
-    ///
-    /// Only tests that wait for an `Event` ask this, so it is built with the `event` feature.
-    #[cfg(all(test, feature = "event"))]
+    #[cfg(test)]
     pub(crate) fn waiting(&self) -> usize {
         self.waiting.len()
     }
@@ -564,8 +562,12 @@ const THREAD_NAME: &str = "zruntime";
 /// Each round polls what is ready, a batch at a time, and then asks whether anything is left to
 /// run, watch or time. Where nothing is, the thread leaves there and then, rather than sit in a
 /// wait until something comes along to tell it what it could have worked out for itself. Where
-/// something is, the round ends in one wait on the reactor — unless a `block_on` is waiting for
-/// the seat, in which case the seat is that call's and this thread parks until it is free again.
+/// something is, the round ends in one wait on the reactor. If a `block_on` is waiting for the seat
+/// then, the seat is that call's, and this thread parks until it is free again.
+///
+/// The seat is given up after the wait, not before it. The call starts with a batch of its own, so
+/// the reactor would have no turn between two batches otherwise. A call that asks for the seat also
+/// ends the wait, so the call does not have to wait long.
 fn helper(inner: Arc<Core<Shared>>) {
     let mut failed_waits = 0u32;
     // The seat was made this thread's by whoever started it.
@@ -577,10 +579,10 @@ fn helper(inner: Arc<Core<Shared>>) {
                 if driving.leave_if_idle() {
                     return;
                 }
+                driving.wait(false, &mut failed_waits);
                 if driving.yield_if_wanted() {
                     break;
                 }
-                driving.wait(false, &mut failed_waits);
             }
         }
         // Both ways of getting here put this thread down as parked, with the seat a
@@ -605,8 +607,8 @@ impl Driving {
     ///
     /// A `block_on` that finds it taken is put down as waiting, to be unparked when the seat is
     /// freed, and tells the helper where the helper is the one in it: the helper looks for
-    /// waiters between a batch and a wait, so the notification is what brings its wait to an
-    /// end. A `block_on` in the seat frees it when its future is done and needs no telling.
+    /// waiters after each wait, so the notification is what brings its wait to an end. A
+    /// `block_on` in the seat frees it when its future is done and needs no telling.
     ///
     /// A helper that finds the seat taken parks rather than leaves, and puts itself down as
     /// parked under the very lock the seat's holder frees the seat under: whoever is in the
@@ -698,7 +700,7 @@ impl Driving {
     }
 
     /// Gives the seat up to the `block_on` calls waiting for it and puts this thread down as
-    /// parked; what the helper asks before each wait. `true` where it did, and the caller parks.
+    /// parked; what the helper asks after each wait. `true` where it did, and the caller parks.
     ///
     /// Freed first, with the holder still `Helper` and so no parked helper for [`Seat::free`] to
     /// rouse, and marked parked after: a rouse of this very thread would only cut short the park

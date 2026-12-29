@@ -2,7 +2,7 @@
 use std::thread;
 use std::{
     cell::{Cell, RefCell},
-    future::Ready,
+    future::{Ready, poll_fn},
     rc::Rc,
     sync::atomic::{AtomicBool, Ordering},
     time::Duration,
@@ -117,6 +117,27 @@ fn a_task_woken_during_a_batch_runs_again_in_it() {
     assert!(!runtime.core.remote.has_ready());
     assert_eq!(block_on(handle).unwrap(), 5);
     assert_eq!(block_on(handle_2).unwrap(), 6);
+}
+
+/// The budget can make the future passed to `block_on` yield with no task ready. The next batch
+/// then still polls the tasks that its own polls wake.
+#[test]
+#[timeout(15000)]
+fn a_yield_outside_of_the_tasks_ends_no_batch() {
+    let runtime = runtime();
+    let scheduler = &runtime.core.scheduler;
+    runtime.block_on(async {
+        for _ in 0..=coop::BUDGET {
+            poll_fn(coop::poll_proceed).await;
+            coop::spend();
+        }
+    });
+    let handle = runtime.spawn("a task that yields once", yield_now());
+
+    scheduler.run_batch(&mut [0; 2]);
+
+    assert_eq!(scheduler.live_tasks(), 0);
+    assert!(block_on(handle).is_ok());
 }
 
 #[test]
