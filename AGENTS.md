@@ -740,8 +740,8 @@ which such a panic then drops, giving back what it took over.
   [`emojis.json`](https://raw.githubusercontent.com/zeenix/gimoji/refs/heads/main/emojis.json)
   rather than typing it: some end with an invisible variation selector (U+FE0F), and commitlint
   fails CI where the summary line doesn't start with one of them, byte for byte.
-- **Changelog**: `CHANGELOG.md` is managed by [release-plz] — do **not** hand-edit it. Write a
-  good commit message and release-plz will generate the entry at release time.
+- **Changelog**: `CHANGELOG.md` only changes in the commit of a release: do **not** edit it
+  otherwise. The entries of a release are written from the commit messages, so write good ones.
 - **Features**: `runtime` and `event` each build without the other. Nothing in `event/` and `sync/`
   may reach into the runtime, and a test of the runtime that uses an `Event` is gated with
   `#[cfg(feature = "event")]` (`cargo test --no-default-features --features runtime` builds the
@@ -764,8 +764,6 @@ which such a panic then drops, giving back what it took over.
   Android, which CI also checks).
 - **Dependencies**: Keep this crate's own dependency footprint small; it is meant to be pulled in
   by other crates (such as zbus) that want an async runtime with no external deps of their own.
-
-[release-plz]: https://release-plz.ieni.dev/
 
 ## Key Files for Understanding
 
