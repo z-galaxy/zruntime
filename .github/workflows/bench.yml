@@ -99,7 +99,6 @@ jobs:
             ^\.github/
             ^\.githooks/
             ^(tests|ci)/
-            ^release-plz\.toml$
             ^\.(codespellrc|commitlintrc\.mjs|editorconfig|gitignore)$
         run: |
           case "$GITHUB_EVENT_NAME" in
