@@ -5,6 +5,43 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 0.3.1 - 2026-12-29
+
+### ✨ Added
+- Split a `TcpStream` into a `ReadHalf` and a `WriteHalf`, through `TcpStream::into_split`. Two
+  tasks can own one each. The `reunite` method of either half joins the two again.
+- Look up the addresses of a host name without blocking the thread, through `net::resolve`. The
+  `tcp` and `udp` features now imply `unblock` for this. WASI cannot start a thread, so the lookup
+  blocks the thread there. On its preview 1, the lookup of a host name fails.
+- Connect to a host name, through `TcpStream::connect_host`. It tries the addresses of the host one
+  after another. #24
+- Give the other tasks, and the timers and I/O of the runtime, their turn in the middle of a long
+  computation, through `yield_now`.
+
+### 📦 Dependencies
+- Update zocket to 0.3.0.
+
+### 🐛 Fixed
+- Pass over the empty buffers at the start of a vectored read or write of an `AsyncIo`, of a `File`
+  or of a pipe to a child process. On unix, a call that started with many of them, such as 1024 on
+  Linux, returned zero. A read thus looked as if the input had ended.
+- Look at the timers and I/O before a task that has spent its budget of 128 I/O operations goes on.
+  Before, a task that was the only one ready could make 4096 operations first.
+- Build the `process` feature on Redox. There, `Child::status` checks every 10 ms if the child has
+  exited.
+- Build the runtime and the `signal` feature on Haiku. #85
+
+### ⚡️ Performance
+- Write several buffers to a `TcpStream` or a `UnixStream` in one call. Before, a vectored write
+  only wrote the first buffer that was not empty. It still does so on WASI. #86
+- Read from a `TcpStream` or a `UnixStream` into several buffers in one call. Before, a vectored
+  read only read into the first buffer that was not empty. It still does so on WASI.
+- Store the future of a spawned task once rather than twice. The allocation that holds a large
+  future is now about half the size. #76
+- Stop `unconstrained` from doubling the size of the future that it runs.
+- Hash the keys of the I/O sources as themselves rather than with SipHash. An operation that has to
+  wait now takes fewer instructions. #111
+
 ## 0.3.0 - 2026-12-27
 
 ### ✨ Added
